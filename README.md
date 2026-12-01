@@ -1,4 +1,4 @@
-# AI Vision Grand Prix: JetBot Mini Bootcamp @ NSTRU
+# JetBot Self-Driving Challenge: JetBot Mini Bootcamp @ NSTRU
 
 Bootcamp 1 วันสำหรับนักศึกษา มหาวิทยาลัยราชภัฏนครศรีธรรมราช (NSTRU) วันพฤหัสบดีที่ 17 ธันวาคม 2569
 ช่วงเช้าอบรมการใช้งานและจูน Yahboom JetBot Mini ให้เดินตามเส้นบนสนาม grid อ่านป้ายจราจร 3D Printed แล้วเลี้ยวเองที่ทางแยก
@@ -70,6 +70,7 @@ jetbot-mini-bootcamp-nstru/
 │   ├── setup/                   # คู่มือเชื่อมต่อหุ่นยนต์กับคอมพิวเตอร์
 │   ├── syllabus.md              # ตารางอบรม 6 ชั่วโมง
 │   ├── competition-rules.md     # โจทย์ กติกา และการคิด Net Time
+│   ├── competition-handbook.html # คู่มือการแข่งขัน (HTML) สำหรับผู้เข้าอบรม
 │   ├── sign-specs.md            # สเปกเสาป้ายจราจร 3D Printed
 │   ├── cheatsheet.md            # สรุปคำสั่งและวิธีแก้ปัญหาที่เจอบ่อย
 │   └── instructor-guide.md      # checklist และ run-of-show สำหรับผู้สอน
@@ -81,7 +82,7 @@ jetbot-mini-bootcamp-nstru/
 ├── tests/                   # test ของ jetbot_nstru และ notebook
 ├── tools/                   # script สร้าง notebook
 ├── slides/                  # slide ประกอบการสอน
-├── competition/             # คู่มือการแข่งขัน (HTML) ใบบันทึกคะแนน และแผนผังวางป้าย
+├── competition/             # ใบบันทึกคะแนน และแผนผังวางป้าย
 │   └── layouts/
 ├── dataset/signs/           # ภาพป้ายที่ถ่ายจากกล้องหุ่นยนต์จริง
 ├── models/                  # weights ตั้งต้นของ ResNet18 และ model ที่เทรนจากแท็บ CNN (ไม่ถูก commit)
@@ -94,7 +95,7 @@ jetbot-mini-bootcamp-nstru/
 - [การเชื่อมต่อหุ่นยนต์](docs/setup/index.md)
 - [ตารางอบรม](docs/syllabus.md)
 - [โจทย์และกติกาการแข่งขัน](docs/competition-rules.md)
-- [คู่มือการแข่งขันสำหรับผู้เข้าอบรม (HTML)](competition/competition-handbook.html)
+- [คู่มือการแข่งขันสำหรับผู้เข้าอบรม (HTML)](https://dhanabhon.github.io/jetbot-mini-bootcamp-nstru/competition-handbook.html)
 - [สเปกเสาป้ายจราจร](docs/sign-specs.md)
 - [Cheat sheet](docs/cheatsheet.md)
 - [คู่มือผู้สอน](docs/instructor-guide.md)

@@ -1,5 +1,5 @@
 title: JetBot Mini Bootcamp @ NSTRU
-description: คู่มืออบรม AI Vision Grand Prix ด้วย Yahboom JetBot Mini
+description: คู่มืออบรม JetBot Self-Driving Challenge ด้วย Yahboom JetBot Mini
 remote_theme: just-the-docs/just-the-docs
 plugins:
   - jekyll-remote-theme

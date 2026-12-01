@@ -52,7 +52,7 @@ START: คอลัมน์ _
 
 ## ตัวอย่าง
 
-เส้นทางเดียวกับภาพเคลื่อนไหวใน `competition/competition-handbook.html`
+เส้นทางเดียวกับภาพเคลื่อนไหวใน [คู่มือการแข่งขัน (HTML)](https://dhanabhon.github.io/jetbot-mini-bootcamp-nstru/competition-handbook.html)
 
 START: คอลัมน์ A
 

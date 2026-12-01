@@ -5,7 +5,7 @@ nav_order: 1
 
 # JetBot Mini Bootcamp @ NSTRU
 
-คู่มือประกอบการอบรม **AI Vision Grand Prix** สอนเขียนโค้ดให้ Yahboom JetBot Mini เดินตามเส้นบนสนาม grid อ่านป้ายจราจร แล้วตัดสินใจเองที่ทางแยก
+คู่มือประกอบการอบรม **JetBot Self-Driving Challenge** สอนเขียนโค้ดให้ Yahboom JetBot Mini เดินตามเส้นบนสนาม grid อ่านป้ายจราจร แล้วตัดสินใจเองที่ทางแยก
 
 ## เริ่มจากตรงไหน
 
