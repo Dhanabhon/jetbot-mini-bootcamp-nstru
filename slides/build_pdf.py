@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DECK = ROOT / "slides" / "lecture-deck"
 OUT = ROOT / "docs" / "assets" / "slides" / "jetbot-mini-bootcamp-lecture.pdf"
-POSTER = ROOT / "docs" / "assets" / "video" / "jetbot-mission-poster.jpg"
+POSTER = ROOT / "docs" / "assets" / "slides" / "mission-demo.png"  # the /_blob/ image on mission.html
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 LUCIDE = "https://unpkg.com/lucide-static@0.460.0/icons/{}.svg"
 
