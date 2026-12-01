@@ -90,6 +90,8 @@ def _clamp(key, value):
 class MissionPanel(Panel):
     name = "mission"
     title = "6–7 ภารกิจ"
+    time_limit = TIME_LIMIT  # None: no limit (the race panel)
+    bonus_rule = staticmethod(estimate_bonus)
     controls = """
 <h2>วิ่งภารกิจเต็ม (Module 6–7)</h2>
 <div class="row2"><button class="go" id="mission_start">Start</button><button class="halt" id="mission_stop">Stop (Space)</button></div>
@@ -210,13 +212,16 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.lost_since = None
         if mode == DONE:
             self._finish("จบภารกิจ", finished=True)
-        elif self.elapsed >= TIME_LIMIT:
-            self._finish("หมดเวลา {:.0f} วินาที".format(TIME_LIMIT), finished=False)
+        elif self.time_limit is not None and self.elapsed >= self.time_limit:
+            self._finish("หมดเวลา {:.0f} วินาที".format(self.time_limit), finished=False)
         elif not self.watch_only and self.lost_since is not None and now - self.lost_since > LOST_LINE_STOP:
-            self._finish("หยุดเพราะไม่เห็นเส้นนานเกิน {:.0f} วินาที".format(LOST_LINE_STOP), finished=False)
+            self._lost_line()
         return command, None if (self.watch_only or not self.running) else motors
 
     # ---- helpers (call with the lock held) -----------------------------------------------------------------
+
+    def _lost_line(self):
+        self._finish("หยุดเพราะไม่เห็นเส้นนานเกิน {:.0f} วินาที".format(LOST_LINE_STOP), finished=False)
 
     def _new_run(self):
         self.run_state = MissionState()
@@ -246,7 +251,7 @@ $("mission_save").addEventListener("click", () => act("save"));
 
     def _finish(self, message, finished):
         self.running = False
-        bonus = estimate_bonus(self.events)
+        bonus = self.bonus_rule(self.events)
         self.result = {"elapsed": round(self.elapsed, 2), "finished": finished, "bonus": bonus,
                        "net": round(self.elapsed - bonus, 2), "voltage": self.voltage}
         self.message = "{} ใน {:.2f} วินาที โบนัสประมาณ {:.0f} วินาที Net Time ประมาณ {:.2f} (ยังไม่รวม penalty)".format(

@@ -1,33 +1,57 @@
-"""Race day panel: tune on the browser tabs, then KEY1 on the robot starts the run and its timer, KEY1 again stops it.
+"""Race day panel: tune on the browser tabs, then KEY1 on the robot runs the clock for the whole run.
 
-A run started with KEY1 keeps going when the browser loses the robot (laptop put away, Wi-Fi drops), and it
-also starts with no page open at all. KEY1, Stop / Space, closing the page, the 90 s limit and a lost line still stop it. A run started with the page's
-Start button behaves like the mission tab and stops when the page goes quiet.
+KEY1 (short press): start the run and its clock from READY, pause the robot to re-place it (the clock keeps
+running), then go on from the same clock. Hold KEY1 for 2 s to clear the clock for the next run. A parked run
+keeps its time on the OLED until that hold, so a stray press cannot wipe it. No time limit; a lost line pauses
+a KEY1 run the same way. A KEY1 run keeps going when the browser loses the robot; Stop / Space on the page
+still ends it. A run started with the page's Start button behaves like the mission tab.
 """
 from .line import LinePanel
-from .mission import LOG_PATH, MissionPanel
+from .mission import LOG_PATH, LOST_LINE_STOP, MissionPanel, bonus_parts
 from .pid import PidPanel
 from .signs import SignPanel
 from .trim import TrimPanel
+from ..fsm import MissionState
 
 KEY_DEBOUNCE = 0.5  # s; a contact bounce or a second press sooner than this is ignored
+KEY_HOLD = 2.0  # s held down = clear the clock for the next run
+PARK_BONUS = 3.0  # rules: the only bonus, for stopping on the T line
+
+
+def parking_bonus(events):
+    """Seconds of bonus under the race rules: 3 s if the robot parked, nothing else."""
+    return PARK_BONUS if bonus_parts(events)["parked"] else 0.0
 
 
 class KeyPresses:
-    """Turns the key level read every frame into one event per press."""
+    """Turns the key level read every frame into "press" (a short press, on release) and "hold" events."""
 
-    def __init__(self, debounce=KEY_DEBOUNCE):
-        self.debounce = debounce
+    def __init__(self, debounce=KEY_DEBOUNCE, hold=KEY_HOLD):
+        self.debounce, self.hold = debounce, hold
         self._down = False
-        self._last = float("-inf")
+        self._last = float("-inf")  # when the last accepted press went down
+        self._since = None  # when the current accepted press went down
+        self._held = False
 
     def update(self, down, now):
-        """True on the frame the key goes down, unless the last press was under `debounce` seconds ago."""
-        pressed = down and not self._down and now - self._last >= self.debounce
-        if pressed:
-            self._last = now
+        """"press" when a short press is let go, "hold" once a press lasts `hold` s, otherwise None.
+
+        A press that starts under `debounce` s after the last one is a contact bounce and is ignored.
+        """
+        event = None
+        if down and not self._down:
+            if now - self._last >= self.debounce:
+                self._since = self._last = now
+            else:
+                self._since = None
+        elif down and self._since is not None and not self._held and now - self._since >= self.hold:
+            event, self._held = "hold", True
+        elif not down and self._down:
+            if self._since is not None and not self._held:
+                event = "press"
+            self._since, self._held = None, False
         self._down = down
-        return pressed
+        return event
 
 
 def open_key1():
@@ -44,9 +68,11 @@ class RacePanel(MissionPanel):
     """MissionPanel plus KEY1. It keeps the name "mission" so the page script and the /live screen work unchanged."""
 
     title = "แข่ง (KEY1)"
+    time_limit = None  # rules: no time limit; a stuck robot is re-placed or the judge ends the run
+    bonus_rule = staticmethod(parking_bonus)
     controls = MissionPanel.controls.replace(
         "<h2>วิ่งภารกิจเต็ม (Module 6–7)</h2>",
-        '<h2>วันแข่ง: กด KEY1 บนบอร์ดเพื่อเริ่มและจับเวลา กดอีกครั้งเพื่อหยุด</h2>\n'
+        '<h2>วันแข่ง: KEY1 เริ่มจับเวลา · กดอีกครั้งหยุดรถเพื่อวางใหม่ (เวลาเดินต่อ) · กดค้าง 2 วินาทีล้างเวลา</h2>\n'
         '<p class="hint" id="mission_key" aria-live="polite"></p>')
     script = MissionPanel.script + """
 const missionShow = panels.mission.show;
@@ -59,41 +85,106 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self.key = open_key1() if key is None else (key or None)
         self.presses = KeyPresses()
         self.key_run = False  # the current run was started with KEY1
+        self.paused = False  # stopped for a re-placement; the clock keeps running
+        self.replacements = 0
+        self._oled = None  # OLED text to show after this frame, over the FSM's own word
 
     def step(self, frame, now, fps):
-        if self.key is not None and self.presses.update(self.key.pressed(), now):
-            self._toggle()
-        return super().step(frame, now, fps)
+        event = self.presses.update(self.key.pressed(), now) if self.key is not None else None
+        if event == "press":
+            self._toggle(now)
+        elif event == "hold":
+            self._clear()
+        with self._lock:
+            if self.paused:
+                self.elapsed = now - self.started
+        picture, motors = super().step(frame, now, fps)
+        with self._lock:
+            text, self._oled = self._oled, None
+        if text is not None:
+            self.ctx.show(text)
+        return picture, motors
 
     def page_optional(self):
         with self._lock:
             return self.running and self.key_run
 
-    def _toggle(self):
+    def _toggle(self, now):
         with self._lock:
             if self.running:
-                self._finish("หยุดด้วย KEY1", finished=False)
+                self._pause("หยุดด้วย KEY1")
+            elif self.paused:
+                self._resume(now)
+            elif self.result is not None and self.result["finished"]:
+                self.message = "จบภารกิจแล้ว กดค้าง KEY1 2 วินาทีเพื่อล้างเวลาก่อนเริ่มรอบใหม่"
+                return
             else:
                 self._start()
                 self.key_run = True
-                self.message = "เริ่มด้วย KEY1 · กด KEY1 อีกครั้งเพื่อหยุด"
+                self.message = "เริ่มด้วย KEY1 · กดอีกครั้งเพื่อหยุดวางรถใหม่"
         self.ctx.beep()
+
+    def _clear(self):
+        with self._lock:
+            if self.running or self.paused:
+                self._finish("ล้างเวลาด้วย KEY1 (ไม่จบภารกิจ)", finished=False)
+            self._new_run()
+            self.result, self.paused, self.replacements, self.key_run = None, False, 0, False
+            self.message, self.level = "พร้อม: วางรถที่ START แล้วกด KEY1", ""
+            self._oled = "READY"
+        self.ctx.beep()
+
+    # ---- helpers (call with the lock held) -----------------------------------------------------------------
 
     def _start(self):
         self.key_run = False  # the page's Start button; _toggle sets it after a KEY1 press
+        self.paused, self.replacements = False, 0
         super()._start()
+
+    def _pause(self, why):
+        self.running, self.paused = False, True
+        self.replacements += 1
+        self.events.append((round(self.elapsed, 2), "PAUSE", None))
+        self.message = "{}: วางรถใหม่ครั้งที่ {} · เวลายังเดิน · กด KEY1 วิ่งต่อ".format(why, self.replacements)
+        self.level = "bad"
+        self._oled = "PAUSE {}".format(self.replacements)
+
+    def _resume(self, now):
+        self.run_state = MissionState()  # like a fresh start: the sign read before the stop is forgotten
+        self.voter.reset()
+        self.pid.reset()
+        self.lost_since, self._last = None, now
+        self.running, self.paused = True, False
+        self.message, self.level = "วิ่งต่อ (วางรถใหม่ครั้งที่ {})".format(self.replacements), ""
+        self._oled = "GO"
+
+    def _lost_line(self):
+        if self.key_run:
+            self._pause("ไม่เห็นเส้นนานเกิน {:.0f} วินาที".format(LOST_LINE_STOP))
+        else:
+            super()._lost_line()
+
+    def _finish(self, message, finished):
+        super()._finish(message, finished)
+        self.paused = False
+        if finished:
+            self._oled = "{:.1f} s".format(self.elapsed)  # the official time stays on the OLED
 
     def _snapshot(self):
         if self.key is None:
             key = "ไม่พบปุ่ม KEY1: ใช้ปุ่ม Start บนหน้านี้ (รถจะหยุดถ้าปิดหน้าเว็บ)"
+        elif self.paused:
+            key = "หยุดวางรถใหม่ครั้งที่ {} · เวลายังเดิน · กด KEY1 วิ่งต่อ · กดค้าง 2 วินาทีล้างเวลา".format(
+                self.replacements)
         elif self.running and self.key_run:
-            key = "กำลังวิ่ง เริ่มด้วย KEY1 · Wi-Fi หลุดรถก็ยังวิ่งต่อ · กด KEY1 เพื่อหยุด"
+            key = "กำลังวิ่ง เริ่มด้วย KEY1 · Wi-Fi หลุดรถก็ยังวิ่งต่อ · กด KEY1 เพื่อหยุดวางรถใหม่"
         elif self.running:
-            key = "กำลังวิ่ง เริ่มจากหน้าเว็บ · ห้ามปิดหน้านี้ · กด KEY1 หรือ Space เพื่อหยุด"
+            key = "กำลังวิ่ง เริ่มจากหน้าเว็บ · ห้ามปิดหน้านี้ · กด KEY1 หยุดวางรถใหม่ หรือ Space เพื่อจบรอบ"
+        elif self.result is not None and self.result["finished"]:
+            key = "จบภารกิจ {:.1f} วินาที · กดค้าง KEY1 2 วินาทีเพื่อล้างเวลาก่อนรอบใหม่".format(self.result["elapsed"])
         else:
             key = "พร้อม: วางรถที่ START แล้วกด KEY1 (ต้องอยู่แท็บนี้)"
-        return dict(super()._snapshot(), key=key)
-
+        return dict(super()._snapshot(), key=key, paused=self.paused, replacements=self.replacements)
 
 # Tab order for jetbot_race.py: the race tab first, so KEY1 works without opening the page at all.
 RACE_PANELS = [RacePanel, TrimPanel, LinePanel, PidPanel, SignPanel]

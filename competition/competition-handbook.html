@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รายละเอียดการแข่งขัน JetBot Self-Driving Challenge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1c1f24;
+    --muted: #5b6270;
+    --rule: #d6d9de;
+    --paper: #ffffff;
+    --desk: #eef0f2;
+    --accent: #1f5fae;     /* น้ำเงินป้ายบังคับ */
+    --green: #2e8b4a;      /* สี่เหลี่ยมเขียวในสนาม */
+    --red: #c0392b;        /* โทษ */
+    --tbd-bg: #fff6d6;
+    --tbd-ink: #7a5a00;
+    --seen: #f2b705;       /* วงป้ายที่กล้องอ่านแล้ว */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--desk);
+    color: var(--ink);
+    font: 16px/1.7 "Sarabun", "TH Sarabun New", "Leelawadee UI", sans-serif;
+  }
+  main {
+    max-width: 210mm;
+    margin: 32px auto;
+    padding: 22mm 20mm;
+    background: var(--paper);
+    box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 12px 32px rgba(0,0,0,.06);
+  }
+  header.cover { border-bottom: 3px solid var(--ink); padding-bottom: 14px; margin-bottom: 28px; }
+  .eyebrow { color: var(--accent); font-weight: 600; letter-spacing: .04em; margin: 0; }
+  h1 { font-size: 30px; line-height: 1.25; margin: 6px 0 8px; }
+  .meta { color: var(--muted); margin: 0; }
+  .date { font-weight: 600; margin: 4px 0; }
+  h2 {
+    font-size: 21px; margin: 36px 0 10px; padding-top: 6px;
+    border-top: 1px solid var(--rule);
+  }
+  h2 .num { color: var(--accent); margin-right: 8px; }
+  h3 { font-size: 17px; margin: 22px 0 6px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 24px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: 15px; }
+  th, td { border: 1px solid var(--rule); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: #f4f6f8; font-weight: 600; }
+  td.c, th.c { text-align: center; }
+  .bonus { color: var(--green); font-weight: 700; white-space: nowrap; }
+  .penalty { color: var(--red); font-weight: 700; white-space: nowrap; }
+  .formula {
+    font-size: 19px; font-weight: 700; text-align: center;
+    border: 2px solid var(--ink); padding: 12px; margin: 14px 0;
+  }
+  .note { color: var(--muted); font-size: 14px; }
+  .tbd {
+    background: var(--tbd-bg); color: var(--tbd-ink);
+    padding: 1px 6px; border-radius: 3px; font-size: 14px; font-weight: 600;
+    white-space: nowrap;
+  }
+  .callout {
+    border-left: 4px solid var(--accent); background: #f3f7fc;
+    padding: 10px 14px; margin: 14px 0;
+  }
+  /* การ์ดป้าย */
+  .signs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 14px 0; }
+  .sign-card { border: 1px solid var(--rule); border-radius: 6px; padding: 14px 12px 10px; }
+  .sign-card svg { display: block; width: 92px; height: 92px; margin: 0 auto 10px; }
+  .sign-card h4 { margin: 0; font-size: 17px; text-align: center; }
+  .sign-card .code { display: block; text-align: center; color: var(--accent); font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+  .sign-card p { font-size: 14.5px; line-height: 1.55; margin: 6px 0; }
+  .sign-card p b { font-weight: 600; }
+
+  /* ตัวอย่างการทำภารกิจ */
+  .demo {
+    display: grid; grid-template-columns: minmax(280px, 1fr) minmax(190px, 220px); gap: 18px;
+    align-items: start; margin: 16px 0 8px;
+    border: 1px solid var(--rule); border-radius: 6px; padding: 14px;
+  }
+  .demo svg { display: block; width: 100%; max-width: 400px; margin: 0 auto; }
+  .demo .ring { fill: none; stroke: var(--seen); stroke-width: 3; opacity: 0; transition: opacity .25s ease-out; }
+  .demo .ring.on { opacity: 1; }
+  .oled {
+    background: #0d0f12; color: #e8f0ff; border-radius: 4px;
+    padding: 8px 10px; font: 600 15px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+    border: 3px solid #2a2f36;
+  }
+  .oled small { display: block; color: #9aa7b8; font-weight: 400; font-size: 12px; }
+  .panel-label { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+  .log { list-style: none; padding: 0; margin: 10px 0; font-size: 13.5px; line-height: 1.45; max-height: 230px; overflow-y: auto; }
+  .log li { margin: 0 0 5px; padding-left: 46px; text-indent: -46px; }
+  .log time { display: inline-block; width: 42px; text-indent: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .result { font-size: 14px; border-top: 1px solid var(--rule); padding-top: 8px; min-height: 1.4em; }
+  .result strong { color: var(--green); }
+  .score { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 10px 0 0; font-size: 13px; }
+  .score div { border-left: 3px solid var(--rule); padding-left: 7px; }
+  .score dt { color: var(--muted); }
+  .score dd { margin: 0; font: 700 18px/1.2 ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; transform-origin: left center; }
+  .score .net { grid-column: 1 / -1; border-left-color: var(--green); }
+  .score .net dd { font-size: 22px; color: var(--green); }
+  .score dd.bump { animation: bump .45s ease-out; }
+  @keyframes bump { from { transform: scale(1.35); } to { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .score dd.bump { animation: none; } }
+  .play {
+    font: 600 14px/1 "Sarabun", sans-serif; color: #fff; background: var(--accent);
+    border: 0; border-radius: 4px; padding: 9px 14px; cursor: pointer;
+    transition: background-color .15s ease-out, transform .1s ease-out;
+  }
+  .play:hover { background: #174a88; }
+  .play:active { transform: translateY(1px); }
+  .play:focus-visible { outline: 3px solid var(--seen); outline-offset: 2px; }
+  @media (max-width: 760px) {
+    .demo { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    main { padding: 18px 16px; margin: 0; }
+    .signs { grid-template-columns: 1fr; }
+  }
+
+  .organizer { border: 1px dashed var(--muted); border-radius: 6px; background: var(--desk); margin: 18px 0; }
+  .organizer > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; transition: background-color .15s ease-out; }
+  .organizer > summary:hover { background: #e2e5e9; }
+  .organizer > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .organizer > summary small { font-weight: 400; color: var(--muted); }
+  .organizer .tag { display: inline-block; background: var(--ink); color: #fff; font-size: 12.5px; padding: 1px 8px; border-radius: 3px; margin-right: 6px; }
+  .organizer code { overflow-wrap: anywhere; } /* ชื่อไฟล์ยาว ให้ตารางหดในกล่องได้ */
+  .organizer > div { padding: 2px 14px 12px; background: var(--paper); border-top: 1px dashed var(--muted); border-radius: 0 0 6px 6px; }
+  figcaption { text-align: center; color: var(--muted); font-size: 14px; margin-top: 6px; }
+  footer { margin-top: 36px; border-top: 1px solid var(--rule); padding-top: 10px; color: var(--muted); font-size: 13px; }
+  @media print {
+    body { background: none; }
+    main { margin: 0; box-shadow: none; padding: 0; max-width: none; }
+    h2 { break-after: avoid; }
+    table, figure { break-inside: avoid; }
+    .play, .log, .result { display: none; }
+  }
+  @page { size: A4; margin: 20mm; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="cover">
+  <p class="eyebrow">AI Vision Grand Prix · JetBot Mini Bootcamp</p>
+  <h1>รายละเอียดการแข่งขัน<br>JetBot Self-Driving Challenge</h1>
+  <p class="date">วันพฤหัสบดีที่ 17 ธันวาคม 2569 · ช่วงเช้าอบรม ช่วงบ่ายแข่งขัน</p>
+</header>
+
+<!-- 1 -->
+<section aria-labelledby="s1">
+<h2 id="s1"><span class="num">1</span>หลักการและวัตถุประสงค์</h2>
+<p>การแข่งขันนี้เป็นกิจกรรมปิดท้ายการอบรม จัดในช่วงบ่ายของวันเดียวกัน ผู้เข้าอบรมนำหุ่นยนต์ JetBot Mini ที่จูนในช่วงเช้ามาวิ่งบนสนามจริง หุ่นยนต์ต้องเดินตามเส้น อ่านป้ายด้วยกล้อง แล้วเลี้ยวเองที่ทางแยกโดยไม่มีคนควบคุม</p>
+<p>ผู้เข้าอบรมได้โปรแกรมแข่งที่ทีมงานเตรียมไว้ให้ ไม่ต้องเขียนโค้ดเอง ช่วงเช้าใช้ปรับจูนหุ่นยนต์ โจทย์จึงตั้งใจให้ง่าย ใช้ป้ายเพียง 3 แบบ และแต่ละเส้นทางมีป้ายแค่ 3 ป้าย</p>
+<h3>วัตถุประสงค์</h3>
+<ol>
+  <li>เพื่อให้ผู้เข้าอบรมใช้ความรู้เรื่องการควบคุมมอเตอร์ การเดินตามเส้นด้วย PID และการประมวลผลภาพ กับหุ่นยนต์บนสนามจริง</li>
+  <li>เพื่อให้เข้าใจการทำงานของ State Machine ที่รวมการเดินตามเส้น การอ่านป้าย และการเลี้ยวที่ทางแยกไว้ในโปรแกรมเดียว</li>
+  <li>เพื่อฝึกจูนค่าพารามิเตอร์ให้รถวิ่งได้บนสนามแข่ง ซึ่งแสงและพื้นผิวอาจต่างจากตอนฝึก</li>
+  <li>เพื่อให้ผู้เข้าอบรมได้ดูวิธีจูนของคนอื่น แล้วนำไปปรับหุ่นยนต์ของตัวเอง</li>
+</ol>
+</section>
+
+<!-- 2 -->
+<section aria-labelledby="s2">
+<h2 id="s2"><span class="num">2</span>รูปแบบการแข่งขัน</h2>
+<table>
+  <tbody>
+    <tr><th style="width:32%">ประเภท</th><td>แข่งเดี่ยว ผู้เข้าอบรม 10 คน ใช้หุ่นยนต์ของตัวเองคนละ 1 ตัว</td></tr>
+    <tr><th>รูปแบบ</th><td>Time Trial แข่งทีละ 1 คัน คนละ 2 รอบ (Run 1 และ Run 2)</td></tr>
+    <tr><th>ภารกิจ</th><td>วิ่งจาก START ไปจอดที่ PARKING ให้เร็วที่สุด โดยเลี้ยวตามป้ายที่วางไว้ที่ทางแยกให้ถูกต้อง</td></tr>
+    <tr><th>ป้ายที่ใช้</th><td>เลี้ยวซ้าย เลี้ยวขวา และ PARKING อย่างละ 1 ป้ายต่อเส้นทาง</td></tr>
+    <tr><th>การจัดอันดับ</th><td>ใช้ Net Time ที่ดีที่สุดของ 2 รอบ ใครน้อยกว่าได้อันดับดีกว่า</td></tr>
+    <tr><th>วันที่</th><td>วันพฤหัสบดีที่ 17 ธันวาคม 2569</td></tr>
+  </tbody>
+</table>
+
+<h3>กำหนดการ</h3>
+<table>
+  <thead><tr><th style="width:18%">ช่วง</th><th>กิจกรรม</th></tr></thead>
+  <tbody>
+    <tr><td>ช่วงเช้า</td><td>อบรมการใช้งานและจูนหุ่นยนต์ JetBot Mini ให้เดินตามเส้น อ่านป้าย และเลี้ยวที่ทางแยก</td></tr>
+    <tr><td rowspan="5">ช่วงบ่าย</td><td>ชี้แจงกติกา และจับฉลากลำดับการแข่ง</td></tr>
+    <tr><td>ซ้อมบนสนามจริง</td></tr>
+    <tr><td>Run 1 (10 คน)</td></tr>
+    <tr><td>พักจูนพารามิเตอร์ 5 นาที แล้วแข่ง Run 2 (10 คน)</td></tr>
+    <tr><td>สรุป Net Time และประกาศผล</td></tr>
+  </tbody>
+</table>
+</section>
+
+<!-- 3 -->
+<section aria-labelledby="s3">
+<h2 id="s3"><span class="num">3</span>สนามและภารกิจ</h2>
+<p>สนามเป็นไวนิลตาราง grid พื้นขาว เส้นดำ มีสี่เหลี่ยมสีเขียวบอกตำแหน่งทางแยกที่อาจมีป้าย จุดเขียวเรียกเป็นคอลัมน์ A-C จากซ้ายไปขวา และแถว 1-4 จากล่างขึ้นบน รถออกจาก START ด้านบน และจอดที่เส้นตัว T ขอบล่างของสนาม</p>
+
+<h3>ตัวอย่างการทำภารกิจ</h3>
+<figure>
+  <div class="demo">
+    <svg id="field" viewBox="0 0 300 335" role="img" aria-labelledby="fieldTitle">
+      <title id="fieldTitle">ตัวอย่างเส้นทาง: ออกจาก START คอลัมน์ A เลี้ยวซ้ายที่ A3 เลี้ยวขวาที่ C3 ผ่านป้าย PARKING ที่ C1 แล้วจอดที่เส้นตัว T ใต้คอลัมน์ C</title>
+      <rect x="1" y="1" width="298" height="333" fill="#fff" stroke="#9aa1ab"/>
+      <g stroke="#1c1f24" stroke-width="5" stroke-linecap="square">
+        <line x1="75" y1="30" x2="75" y2="300"/>
+        <line x1="150" y1="30" x2="150" y2="300"/>
+        <line x1="225" y1="30" x2="225" y2="300"/>
+        <line x1="45" y1="30" x2="255" y2="30"/>
+        <line x1="45" y1="90" x2="255" y2="90"/>
+        <line x1="45" y1="150" x2="255" y2="150"/>
+        <line x1="45" y1="210" x2="255" y2="210"/>
+        <line x1="45" y1="270" x2="255" y2="270"/>
+        <line x1="45" y1="300" x2="255" y2="300"/>
+      </g>
+      <g fill="#2e8b4a">
+        <rect x="65" y="80" width="20" height="20"/><rect x="140" y="80" width="20" height="20"/><rect x="215" y="80" width="20" height="20"/>
+        <rect x="65" y="140" width="20" height="20"/><rect x="140" y="140" width="20" height="20"/><rect x="215" y="140" width="20" height="20"/>
+        <rect x="65" y="200" width="20" height="20"/><rect x="140" y="200" width="20" height="20"/><rect x="215" y="200" width="20" height="20"/>
+        <rect x="65" y="260" width="20" height="20"/><rect x="140" y="260" width="20" height="20"/><rect x="215" y="260" width="20" height="20"/>
+      </g>
+      <g font-family="Sarabun, sans-serif" font-size="13" fill="#5b6270" text-anchor="middle">
+        <text x="75" y="20">A</text><text x="150" y="20">B</text><text x="225" y="20">C</text>
+      </g>
+      <g font-family="Sarabun, sans-serif" font-size="13" fill="#5b6270" text-anchor="end">
+        <text x="34" y="95">4</text><text x="34" y="155">3</text><text x="34" y="215">2</text><text x="34" y="275">1</text>
+      </g>
+      <g font-family="Sarabun, sans-serif" font-size="12" font-weight="700" text-anchor="middle">
+        <rect x="88" y="38" width="52" height="18" fill="#1f5fae" rx="3"/>
+        <text x="114" y="51" fill="#fff">START</text>
+        <rect x="192" y="309" width="66" height="18" fill="#1c1f24" rx="3"/>
+        <text x="225" y="322" fill="#fff">PARKING</text>
+      </g>
+      <!-- เส้นทางตัวอย่าง -->
+      <polyline points="75,45 75,150 225,150 225,297" fill="none" stroke="#1f5fae" stroke-width="2" stroke-dasharray="4 5" opacity=".45"/>
+      <path id="trail" d="M75,45" fill="none" stroke="#f2b705" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+      <!-- ป้าย: วางมุมซ้ายด้านไกลของสี่เหลี่ยมเขียว เทียบกับทิศที่รถวิ่งเข้า -->
+      <g id="sgA3" transform="translate(93 168)">
+        <circle class="ring" r="13"/>
+        <circle r="9" fill="#1f5fae" stroke="#fff" stroke-width="1.5"/>
+        <path d="M4 3 V-1 H-3 M-1 -4 L-4 -1 L-1 2" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <g id="sgC3" transform="translate(243 132)">
+        <circle class="ring" r="13"/>
+        <circle r="9" fill="#1f5fae" stroke="#fff" stroke-width="1.5"/>
+        <path d="M-4 3 V-1 H3 M1 -4 L4 -1 L1 2" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <g id="sgC1" transform="translate(243 286)">
+        <circle class="ring" r="13"/>
+        <rect x="-8" y="-8" width="16" height="16" rx="2" fill="#1f5fae" stroke="#fff" stroke-width="1.5"/>
+        <text y="4.5" font-family="Sarabun, sans-serif" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">P</text>
+      </g>
+      <!-- หุ่นยนต์ วาดหันขึ้นเหนือ แล้วหมุนตามทิศ -->
+      <g id="robot" transform="translate(75 45) rotate(180)">
+        <path d="M0 -10 L-22 -46 L22 -46 Z" fill="#f2b705" opacity=".18"/>
+        <rect x="-11" y="-7" width="4" height="10" rx="1" fill="#1c1f24"/>
+        <rect x="7" y="-7" width="4" height="10" rx="1" fill="#1c1f24"/>
+        <rect x="-8" y="-11" width="16" height="21" rx="3" fill="#3a4150" stroke="#fff" stroke-width="1.2"/>
+        <circle cx="0" cy="-8" r="2.4" fill="#9fd3ff"/>
+      </g>
+    </svg>
+    <div>
+      <p class="panel-label">จอ OLED</p>
+      <div class="oled" aria-hidden="true"><span id="oledText">READY</span><small id="oledTime">0.0 s</small></div>
+      <dl class="score" aria-label="การนับคะแนน">
+        <div><dt>เวลาวิ่ง</dt><dd id="scRun">0.0</dd></div>
+        <div><dt>Penalty</dt><dd id="scPen" class="penalty">+0</dd></div>
+        <div><dt>Bonus</dt><dd id="scBon" class="bonus">−0</dd></div>
+        <div class="net"><dt>Net Time = เวลาวิ่ง + Penalty − Bonus</dt><dd id="scNet">0.0</dd></div>
+      </dl>
+      <ol class="log" id="log" aria-label="ลำดับเหตุการณ์"></ol>
+      <p class="result" id="result" aria-live="polite"></p>
+      <button class="play" id="play" type="button">เล่นตัวอย่าง</button>
+    </div>
+  </div>
+  <figcaption>ภาพเคลื่อนไหวตัวอย่าง ในรอบนี้รถหลุดเส้น 1 ครั้ง (+5) และจอดสนิท (−3) เส้นทาง ตำแหน่งป้าย และเวลาไม่ใช่แผนผังแข่งจริง</figcaption>
+</figure>
+
+<h3>ความหมายของป้าย</h3>
+<p>เสาป้ายวางที่มุมของสี่เหลี่ยมสีเขียว หันหน้าป้ายเข้าหาทิศที่หุ่นยนต์วิ่งเข้ามา รถควรอ่านป้ายให้ได้ก่อนถึงจุดเขียว แล้วทำตามป้ายเมื่อถึงจุดเขียวนั้น</p>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- ลูกศรเลี้ยวซ้ายแบบป้าย บ.43: ก้านขึ้นตรงแล้วโค้งไปทางซ้าย -->
+    <g id="turnArrow">
+      <path d="M61 84 V50 Q61 38 49 38 H36" fill="none" stroke="#fff" stroke-width="12"/>
+      <path d="M38 21 L17 38 L38 55 Z" fill="#fff"/>
+    </g>
+  </defs>
+</svg>
+<div class="signs">
+  <article class="sign-card">
+    <svg viewBox="0 0 100 100" role="img" aria-label="ป้าย บ.43 ให้เลี้ยวซ้าย วงกลมพื้นน้ำเงิน ลูกศรสีขาวโค้งไปทางซ้าย">
+      <circle cx="50" cy="50" r="49" fill="#fff" stroke="#1f5fae" stroke-width="1.2"/>
+      <circle cx="50" cy="50" r="45" fill="#1f5fae"/>
+      <use href="#turnArrow"/>
+    </svg>
+    <h4>เลี้ยวซ้าย</h4>
+    <span class="code">บ.43 · ป้ายบังคับ "ให้เลี้ยวซ้าย"</span>
+    <p><b>บนถนนจริง:</b> ผู้ขับขี่ต้องเลี้ยวซ้ายเท่านั้น ไปทางอื่นไม่ได้</p>
+    <p><b>ในสนาม:</b> เลี้ยวซ้าย 90° ที่จุดเขียว แล้วไปตามเส้นดำ</p>
+  </article>
+  <article class="sign-card">
+    <svg viewBox="0 0 100 100" role="img" aria-label="ป้าย บ.44 ให้เลี้ยวขวา วงกลมพื้นน้ำเงิน ลูกศรสีขาวโค้งไปทางขวา">
+      <circle cx="50" cy="50" r="49" fill="#fff" stroke="#1f5fae" stroke-width="1.2"/>
+      <circle cx="50" cy="50" r="45" fill="#1f5fae"/>
+      <use href="#turnArrow" transform="translate(100 0) scale(-1 1)"/>
+    </svg>
+    <h4>เลี้ยวขวา</h4>
+    <span class="code">บ.44 · ป้ายบังคับ "ให้เลี้ยวขวา"</span>
+    <p><b>บนถนนจริง:</b> ผู้ขับขี่ต้องเลี้ยวขวาเท่านั้น ไปทางอื่นไม่ได้</p>
+    <p><b>ในสนาม:</b> เลี้ยวขวา 90° ที่จุดเขียว แล้วไปตามเส้นดำ</p>
+  </article>
+  <article class="sign-card">
+    <svg viewBox="0 0 100 100" role="img" aria-label="ป้าย สค.1 ที่จอดรถ สี่เหลี่ยมพื้นน้ำเงิน ตัว P สีขาว">
+      <rect x="2" y="2" width="96" height="96" rx="7" fill="#fff" stroke="#1f5fae" stroke-width="1.5"/>
+      <rect x="7" y="7" width="86" height="86" rx="3" fill="#1f5fae"/>
+      <text x="50" y="76" fill="#fff" font-family="Sarabun, Arial, sans-serif" font-size="70" font-weight="700" text-anchor="middle">P</text>
+    </svg>
+    <h4>PARKING</h4>
+    <span class="code">สค.1 · ป้าย "ที่จอดรถ"</span>
+    <p><b>บนถนนจริง:</b> บอกว่าบริเวณนั้นเป็นที่จอดรถ</p>
+    <p><b>ในสนาม:</b> วิ่งตรงข้ามจุดเขียวแถว 1 แล้วหยุดสนิทที่เส้นตัว T ขอบล่าง เพื่อจบภารกิจ</p>
+  </article>
+</div>
+<p>รหัสใต้ชื่อป้ายเป็นรหัสตามแบบป้ายจราจรของไทย ตัวอักษร <b>บ.</b> หมายถึงป้ายบังคับ ซึ่งผู้ขับขี่ต้องทำตาม ฝ่าฝืนมีโทษตามกฎหมาย ส่วนตัวเลขบอกว่าเป็นป้ายแบบไหนในกลุ่มนั้น เช่น บ.43 คือให้เลี้ยวซ้าย และ บ.44 คือให้เลี้ยวขวา ป้าย PARKING ใช้รหัส สค.1 ตามที่พิมพ์ไว้บนแผ่นสติ๊กเกอร์ของโครงการ ภาพทั้ง 3 ป้ายวาดตามแผ่นสติ๊กเกอร์ที่ใช้ติดเสาป้ายจริง</p>
+<p class="note">อ้างอิง: <a href="https://dl.parliament.go.th/handle/20.500.13072/563502">กฎกระทรวงกำหนดการจัดทำ ปัก ติดตั้งป้ายจราจร เครื่องหมายจราจร หรือสัญญาณจราจร สำหรับการจราจรบนทางหลวง พ.ศ. 2563</a> และมาตรฐานป้ายระบบขนส่งสาธารณะ พ.ศ. 2561 ตามที่ระบุบนแผ่นสติ๊กเกอร์ ป้ายในสนามนี้ใช้ฝึกหุ่นยนต์เท่านั้น ไม่ใช้ติดตั้งบนถนน</p>
+<p>จุดเขียวที่ไม่มีป้าย หุ่นยนต์ต้องวิ่งข้ามตรงไปเสมอ ถ้าเลี้ยวที่จุดนี้ถือว่าเลี้ยวผิดทาง ป้ายตรงไปและป้าย STOP ที่มีในบทเรียน ไม่ใช้ในการแข่งครั้งนี้</p>
+</section>
+
+<!-- 4 -->
+<section aria-labelledby="s4">
+<h2 id="s4"><span class="num">4</span>กติกาการแข่งขัน</h2>
+<ol>
+  <li>ลำดับการแข่งมาจากการจับฉลากก่อน Run 1 ผู้แข่งที่ยังไม่พร้อมเมื่อถึงคิว ขอเลื่อนไปท้ายคิวได้ 1 ครั้ง</li>
+  <li>ไม่จำกัดเวลาต่อรอบ ถ้ารถหยุดนิ่งหรือวนอยู่จนไปไม่ถึง PARKING และผู้แข่งไม่ขอวางรถใหม่ กรรมการยุติรอบนั้นและนับเป็น DNF</li>
+  <li>Run 1 กับ Run 2 ใช้แผนผังวางป้ายคนละแบบ ผู้แข่งไม่รู้ล่วงหน้า</li>
+  <li>วางรถที่ START แล้วกดปุ่ม KEY1 บนบอร์ดหนึ่งครั้ง รถออกวิ่งและหุ่นยนต์เริ่มจับเวลาทันที ระหว่างวิ่ง กด KEY1 อีกครั้งคือการหยุดรถเพื่อวางใหม่ตามขั้นตอนในหัวข้อ 6 ถ้ากด Stop หรือ Space บนหน้าเว็บ หรือกดค้าง KEY1 จนล้างเวลา ก่อนถึง PARKING รอบนั้นเป็น DNF</li>
+  <li>หลังรถออกตัว ผู้แข่งแตะรถไม่ได้ จะหยิบรถได้เฉพาะตอนวางรถใหม่ตามขั้นตอนในหัวข้อ 6 หลังกรรมการอนุญาตแล้ว</li>
+  <li>รถต้องวิ่งเองทั้งหมด หลังออกตัวห้ามใช้จอยสติ๊ก คีย์บอร์ด หรือส่งคำสั่งผ่าน Wi-Fi ไปควบคุมรถ การกด KEY1 เพื่อเริ่มหรือหยุดไม่นับเป็นการควบคุม</li>
+  <li>ใช้โปรแกรมแข่ง <code>jetbot_race.py</code> ที่ทีมงานติดตั้งไว้บนหุ่นยนต์เท่านั้น ห้ามแก้โค้ดหรือใช้โปรแกรมอื่น ปรับได้เฉพาะค่าบนหน้าเว็บของหุ่นยนต์</li>
+  <li>ผู้แข่งปรับค่าบนหน้าเว็บได้ 5 นาที ในช่วงพักก่อน Run 2 เท่านั้น</li>
+  <li>หุ่นยนต์จับเวลาเอง เริ่มนับเมื่อกด KEY1 ที่ START และหยุดเมื่อรถจอดที่เส้นตัว T แล้วเวลาค้างอยู่บนจอ OLED ให้กรรมการจด กรรมการจับเวลาด้วยนาฬิกาสำรองไว้ด้วย ใช้แทนเฉพาะตอนโปรแกรมขัดข้อง</li>
+  <li>คำตัดสินของกรรมการถือเป็นที่สิ้นสุด กรณีที่กติกาไม่ได้เขียนไว้ กรรมการตัดสินหน้างาน</li>
+</ol>
+
+<h3>ปุ่ม KEY1 และจอ OLED ระหว่างแข่ง</h3>
+<table>
+  <thead><tr><th>ทำอะไร</th><th>ผลที่เกิด</th><th>จอ OLED</th></tr></thead>
+  <tbody>
+    <tr><td>กด KEY1 ที่ START</td><td>รถออกวิ่ง เริ่มจับเวลา</td><td><code>GO</code></td></tr>
+    <tr><td>กด KEY1 ระหว่างวิ่ง</td><td>หยุดรถเพื่อวางใหม่ เวลายังเดิน</td><td><code>PAUSE 1, PAUSE 2, ...</code></td></tr>
+    <tr><td>รถมองไม่เห็นเส้นนานเกิน 2 วินาที</td><td>รถหยุดเองเพื่อรอวางใหม่ เวลายังเดิน</td><td><code>PAUSE ...</code></td></tr>
+    <tr><td>กด KEY1 ตอนรถหยุดรอ</td><td>วิ่งต่อ เวลานับต่อจากเดิม</td><td><code>GO</code></td></tr>
+    <tr><td>รถอ่านป้ายได้</td><td>แสดงป้ายที่อ่านได้</td><td><code>LEFT, RIGHT, PARKING</code></td></tr>
+    <tr><td>รถจอดที่เส้นตัว T</td><td>หยุดเวลา เวลาค้างบนจอให้กรรมการจด</td><td>เวลาที่วิ่งได้ เช่น <code>24.8 s</code></td></tr>
+    <tr><td>กดค้าง KEY1 2 วินาที</td><td>ล้างเวลา เตรียมรอบถัดไป (กดตอนรถยังไม่ถึง PARKING เป็น DNF)</td><td><code>READY</code></td></tr>
+  </tbody>
+</table>
+<p class="note">เวลาที่ค้างบนจอหลังจอดแล้วจะไม่หายถ้าเผลอกด KEY1 สั้น ๆ ต้องกดค้าง 2 วินาทีเท่านั้นจึงจะล้าง</p>
+</section>
+
+<!-- 5 -->
+<section aria-labelledby="s5">
+<h2 id="s5"><span class="num">5</span>ข้อกำหนด</h2>
+
+<h3>5.1 ข้อกำหนดหุ่นยนต์</h3>
+<table>
+  <thead><tr><th style="width:34%">หัวข้อ</th><th>ข้อกำหนด</th></tr></thead>
+  <tbody>
+    <tr><td>แพลตฟอร์ม</td><td>Yahboom JetBot Mini ที่ใช้ในการอบรม (NVIDIA Jetson Nano, กล้อง IMX219 77° FOV, มอเตอร์ TT Gear 1:48, จอ OLED, Buzzer, ปุ่ม KEY1)</td></tr>
+    <tr><td>การดัดแปลงฮาร์ดแวร์</td><td>ห้ามเพิ่มเซนเซอร์หรือเปลี่ยนชิ้นส่วนหลัก ปรับมุมก้มกล้องได้</td></tr>
+    <tr><td>เซนเซอร์ที่ใช้ตัดสินใจ</td><td>กล้องหน้ารถตัวเดียว</td></tr>
+    <tr><td>แหล่งพลังงาน</td><td>แบตเตอรี่ Li-ion ของหุ่นยนต์ (เต็ม 12.6V) ห้ามต่อสายไฟภายนอกขณะวิ่ง</td></tr>
+    <tr><td>ปุ่มเริ่ม</td><td>ปุ่ม KEY1 บนบอร์ด (ไม่ใช้ปุ่ม Start บนหน้าเว็บ)</td></tr>
+    <tr><td>การเชื่อมต่อ</td><td>ต่อ Wi-Fi ของหุ่นยนต์ตัวเอง (<code>JETBOT-NN</code>) เท่านั้น ตรวจชื่อ Wi-Fi ให้ตรงกับจอ OLED ก่อนสั่งงานทุกครั้ง</td></tr>
+  </tbody>
+</table>
+
+<h3>5.2 ข้อกำหนดซอฟต์แวร์</h3>
+<ul>
+  <li>ใช้โปรแกรมแข่ง <code>jetbot_race.py</code> ที่ทีมงานติดตั้งไว้บนหุ่นยนต์ทุกตัว ผู้แข่งไม่ต้องเขียนหรือแก้โค้ด</li>
+  <li>ปรับค่าได้บนหน้าเว็บของหุ่นยนต์ <code>http://10.42.0.1:8080</code>: trim ล้อ เส้นดำ PID ป้าย และ cross_time / turn_speed / cooldown แต่ละแท็บมีปุ่มบันทึก</li>
+  <li>โปรแกรมทำงานบนหุ่นยนต์ทั้งหมด รถอ่านป้ายจากกล้องแล้วเลี้ยวเอง หลังกด KEY1 รถวิ่งต่อได้แม้ Wi-Fi หลุด</li>
+</ul>
+
+<h3>5.3 ข้อกำหนดสนาม</h3>
+<table>
+  <thead><tr><th style="width:34%">ส่วน</th><th>ข้อกำหนด</th></tr></thead>
+  <tbody>
+    <tr><td>พื้นสนาม</td><td>ไวนิลพื้นขาว ผิวด้าน เส้นดำ ขึงตึงเรียบด้วยเทปกาว</td></tr>
+    <tr><td>จุดเขียว</td><td>12 จุด (คอลัมน์ A-C × แถว 1-4)</td></tr>
+    <tr><td>START</td><td>บนเส้นคอลัมน์ A, B หรือ C ระหว่างเส้นแนวนอนด้านบนกับจุดเขียวแถว 4 หันหน้าลงใต้</td></tr>
+    <tr><td>PARKING</td><td>เส้นตัว T ที่ขอบล่างของสนาม ใต้จุดเขียวแถว 1 ที่มีป้าย PARKING</td></tr>
+    <tr><td>แสง</td><td>ไฟห้องปกติ เลี่ยงแสงแดดส่องตรงสนาม</td></tr>
+  </tbody>
+</table>
+
+<h3>5.4 ข้อกำหนดเสาป้ายจราจร</h3>
+<p>ออกแบบให้เข้ากับมุมกล้อง IMX219 (77° FOV) ของ JetBot Mini</p>
+<table>
+  <thead><tr><th style="width:34%">ส่วน</th><th style="width:26%">ขนาด</th><th>หมายเหตุ</th></tr></thead>
+  <tbody>
+    <tr><td>หน้าป้าย</td><td>8.0 × 8.0 ซม.</td><td>สติ๊กเกอร์ผิวด้าน (Matte) เท่านั้น ลดแสงสะท้อน</td></tr>
+    <tr><td>ระยะพื้นถึงขอบล่างป้าย</td><td>8.0 ซม.</td><td>ไม่บังมุมกล้องที่ก้มมองเส้น</td></tr>
+    <tr><td>ความสูงรวมถึงยอดป้าย</td><td>16.0 ซม.</td><td></td></tr>
+    <tr><td>แกนเสา</td><td>1.5 ซม.</td><td></td></tr>
+    <tr><td>มุมเอียงหน้าป้าย</td><td>ก้มลง 5°-10°</td><td>ให้หน้าป้ายตั้งฉากกับเลนส์กล้อง</td></tr>
+    <tr><td>ฐาน</td><td>6.0 × 6.0 ซม. หนา 0.5 ซม.</td><td>เว้ามุมหนึ่งด้าน วางชิดสี่เหลี่ยมเขียวได้โดยไม่ทับเส้นดำ</td></tr>
+  </tbody>
+</table>
+
+<details class="organizer">
+  <summary><span class="tag">สำหรับผู้จัด</span>หลักการวางป้าย <small>(ผู้แข่งไม่ต้องอ่าน คลิกเพื่อเปิด)</small></summary>
+  <div>
+<h3>5.5 หลักการวางป้าย</h3>
+<ul>
+  <li>เตรียมแผนผัง 2 ชุด สำหรับ Run 1 และ Run 2 ความยากใกล้เคียงกัน เก็บเป็นความลับจนถึงเวลาแข่ง</li>
+  <li>แต่ละชุดมีป้ายเลี้ยวซ้าย 1 ป้าย เลี้ยวขวา 1 ป้าย และ PARKING 1 ป้ายที่จุดเขียวแถว 1</li>
+  <li>ไม่วางป้ายที่จุดเขียวแรกหลัง START ให้รถเดินตามเส้นจนนิ่งก่อน</li>
+  <li>เส้นทางต้องไม่วนกลับจุดเขียวเดิม และทีมงานต้องลองวิ่งเส้นทางนั้นด้วยหุ่นยนต์จริงจนจบได้</li>
+</ul>
+  </div>
+</details>
+</section>
+
+<!-- 6 -->
+<section aria-labelledby="s6">
+<h2 id="s6"><span class="num">6</span>เกณฑ์การตัดสินคะแนน</h2>
+<p>ตัดสินด้วยเวลาสุทธิ (Net Time) หน่วยวินาที ยิ่งน้อยยิ่งดี</p>
+<div class="formula">Net Time = เวลาบนจอ OLED + Penalty − Bonus</div>
+
+<table>
+  <thead><tr><th>เหตุการณ์ในสนาม</th><th class="c" style="width:22%">ผลต่อเวลา</th></tr></thead>
+  <tbody>
+    <tr><td>เข้าจอดที่ PARKING สนิท (ล้อหน้าอยู่บนเส้นตัว T)</td><td class="c"><span class="bonus">−3 วินาที</span></td></tr>
+    <tr><td>เลี้ยวผิดทาง หรือฝ่าฝืนป้าย (ต้องวางรถใหม่)</td><td class="c"><span class="penalty">+10 วินาที / ครั้ง</span></td></tr>
+    <tr><td>รถหลุดออกนอกเส้นดำ หรือหยุดเองกลางทาง (ขอวางรถใหม่)</td><td class="c"><span class="penalty">+5 วินาที / ครั้ง</span></td></tr>
+    <tr><td>ชนเสาป้ายล้ม หรือเลื่อนออกนอกจุด</td><td class="c"><span class="penalty">+3 วินาที / ครั้ง</span></td></tr>
+  </tbody>
+</table>
+
+<h3>วางรถใหม่ เมื่อรถหลุดเส้น หยุดเองกลางทาง หรือเลี้ยวผิด</h3>
+<p>เวลาบนหุ่นยนต์เดินต่อตลอด ไม่หยุดระหว่างวางรถใหม่ วางเสร็จเร็วก็เสียเวลาน้อย วางรถใหม่ได้รวมไม่เกิน 3 ครั้งต่อรอบ ไม่ว่าด้วยเหตุใด ครั้งที่ 4 เป็น DNF</p>
+<ol>
+  <li><b>ขอวางใหม่:</b> ยกมือบอกกรรมการว่า "ขอวางใหม่" แล้วรอให้กรรมการอนุญาตก่อนแตะรถ ถ้ารถเลี้ยวผิด กรรมการจะสั่งให้วางใหม่เอง</li>
+  <li><b>หยุดรถ:</b> ถ้ารถยังวิ่งอยู่ ให้กด KEY1 หนึ่งครั้ง จอ OLED ขึ้น PAUSE ถ้ารถหยุดเองแล้วก็ข้ามข้อนี้ไปได้ (รถหยุดเองเมื่อมองไม่เห็นเส้นนานเกิน 2 วินาที จอขึ้น PAUSE เหมือนกัน) ห้ามกด Stop หรือ Space บนหน้าเว็บ และห้ามกดค้าง KEY1 เพราะจะจบรอบทันที</li>
+  <li><b>วางรถ:</b> หยิบรถมาวางบนเส้นดำ ถัดจากจุดเขียวล่าสุดที่รถทำถูกแล้ว (วิ่งข้ามหรือเลี้ยวตามป้ายเสร็จแล้ว) ล้อหน้าต้องพ้นสี่เหลี่ยมเขียว และหันหน้าไปทางที่รถออกจากจุดนั้น ถ้ารถยังไม่ผ่านจุดเขียวใดเลย ให้วางที่ START ระหว่างนี้ห้ามปรับค่าใด ๆ บนหน้าเว็บ</li>
+  <li><b>วิ่งต่อ:</b> กด KEY1 หนึ่งครั้ง จอขึ้น GO รถวิ่งต่อและเวลานับต่อจากเดิม</li>
+  <li><b>บันทึก:</b> กรรมการบันทึก Penalty ตามเหตุที่ทำให้ต้องวางใหม่</li>
+</ol>
+<table>
+  <thead><tr><th>เหตุที่ต้องวางใหม่</th><th class="c" style="width:22%">Penalty</th></tr></thead>
+  <tbody>
+    <tr><td>รถหลุดออกนอกเส้นดำ จนตัวรถไม่ทับเส้นแล้ว</td><td class="c"><span class="penalty">+5 วินาที</span></td></tr>
+    <tr><td>รถหยุดเองกลางทางก่อนถึง PARKING (จอขึ้น PAUSE เพราะมองไม่เห็นเส้น)</td><td class="c"><span class="penalty">+5 วินาที</span></td></tr>
+    <tr><td>เลี้ยวผิดทาง หรือฝ่าฝืนป้าย (กรรมการสั่งให้วางใหม่)</td><td class="c"><span class="penalty">+10 วินาที</span></td></tr>
+  </tbody>
+</table>
+<p class="note">เหตุที่ต้องวางถัดจากจุดเขียวที่ทำถูกล่าสุด: พอกด KEY1 วิ่งต่อ โปรแกรมจะลืมป้ายที่อ่านไปแล้ว ถ้าวางรถก่อนถึงป้ายถัดไป กล้องจะอ่านป้ายนั้นได้อีกครั้ง ส่วนเวลายังนับต่อจากเดิม</p>
+
+<h3>กรณีไม่จบการแข่งขัน (DNF)</h3>
+<ul>
+  <li>รถหยุดนิ่งหรือวนอยู่ และผู้แข่งไม่ขอวางใหม่ จนกรรมการยุติรอบ</li>
+  <li>จบรอบเองก่อนถึง PARKING (กด Stop หรือ Space บนหน้าเว็บ หรือกดค้าง KEY1 ล้างเวลา)</li>
+  <li>ควบคุมรถด้วยมือหรือผ่าน Wi-Fi หลังรถออกตัว</li>
+  <li>ต้องวางรถใหม่เป็นครั้งที่ 4 ในรอบเดียวกัน</li>
+  <li>แก้โค้ดหรือใช้โปรแกรมอื่น (ข้อ 7 ของกติกา)</li>
+</ul>
+
+<h3>การจัดอันดับ</h3>
+<ol>
+  <li>เรียงจาก Net Time ที่ดีที่สุดของ 2 รอบ น้อยไปมาก</li>
+  <li>Net Time เท่ากัน ให้ดู Net Time ของอีกรอบ ถ้ายังเท่ากันให้ดูเวลาบนจอ OLED ที่น้อยกว่า</li>
+  <li>ผู้ที่ DNF ทั้ง 2 รอบ อยู่ท้ายตาราง เรียงตามจำนวนป้ายที่รถทำตามได้ถูกในรอบที่ดีที่สุด มากไปน้อย</li>
+</ol>
+
+<div class="callout">
+  <strong>ตัวอย่างการคิดเวลา</strong> วิ่งจริง 40.0 วินาที จอดสนิท (−3) หลุดเส้น 1 ครั้ง (+5)<br>
+  Net Time = 40.0 + 5 − 3 = <strong>42.0 วินาที</strong>
+</div>
+
+<h3>กรรมการและการบันทึกผล</h3>
+<ul>
+  <li>กรรมการจดเวลาจากจอ OLED เมื่อรถจอดที่เส้นตัว T และจับเวลาด้วยนาฬิกาสำรองไว้ด้วย</li>
+  <li>บันทึกผลลงใบบันทึกคะแนนคนละ 2 ใบ สำหรับ Run 1 และ Run 2 และให้ผู้แข่งลงชื่อรับทราบ</li>
+  <li>จำนวนกรรมการอย่างน้อย 2 คน: คนจดเวลาและจับเวลาสำรอง 1 คน และคนนับ Bonus/Penalty 1 คน</li>
+</ul>
+</section>
+
+<!-- 7 -->
+<section aria-labelledby="s7">
+<h2 id="s7"><span class="num">7</span>วัสดุและอุปกรณ์</h2>
+
+<h3>7.1 อุปกรณ์ของผู้แข่ง (ต่อคน)</h3>
+<table>
+  <thead><tr><th>รายการ</th><th class="c" style="width:14%">จำนวน</th><th>รายละเอียด</th></tr></thead>
+  <tbody>
+    <tr><td>หุ่นยนต์ Yahboom JetBot Mini</td><td class="c">1 ตัว</td><td>Jetson Nano, กล้อง IMX219 77° FOV, มอเตอร์ TT Gear 1:48, จอ OLED, Buzzer, ปุ่ม KEY1</td></tr>
+    <tr><td>แบตเตอรี่ Li-ion ของหุ่นยนต์</td><td class="c">1 ชุด</td><td>ชาร์จเต็ม 12.6V ก่อนวันอบรม และชาร์จเพิ่มช่วงพักเที่ยง</td></tr>
+    <tr><td>สายชาร์จ / อะแดปเตอร์</td><td class="c">1 ชุด</td><td>ตามรุ่นของหุ่นยนต์</td></tr>
+    <tr><td>คอมพิวเตอร์</td><td class="c">1 เครื่อง</td><td>มี Wi-Fi และเว็บเบราว์เซอร์ ใช้เปิดหน้าเว็บของหุ่นยนต์ <code>http://10.42.0.1:8080</code> เพื่อจูนค่า</td></tr>
+    <tr><td>โปรแกรมแข่ง</td><td class="c">1 ชุด</td><td><code>jetbot_race.py</code> ทีมงานติดตั้งไว้บนหุ่นยนต์ให้แล้ว</td></tr>
+  </tbody>
+</table>
+
+<details class="organizer">
+  <summary><span class="tag">สำหรับผู้จัด</span>อุปกรณ์สนามและอุปกรณ์กรรมการ <small>(ผู้แข่งไม่ต้องอ่าน คลิกเพื่อเปิด)</small></summary>
+  <div>
+<h3>7.2 อุปกรณ์สนาม</h3>
+<table>
+  <thead><tr><th>รายการ</th><th class="c" style="width:14%">จำนวน</th><th>รายละเอียด</th></tr></thead>
+  <tbody>
+    <tr><td>ไวนิลสนาม grid</td><td class="c">1 ผืน</td><td>พื้นขาว ผิวด้าน เส้นดำ จุดเขียว 12 จุด เส้นตัว T ที่ขอบล่าง</td></tr>
+    <tr><td>เทปกาว</td><td class="c">1-2 ม้วน</td><td>ขึงไวนิลให้ตึง ไม่ให้มีรอยยับเป็นคลื่น</td></tr>
+    <tr><td>เสาป้ายพร้อมฐาน (พิมพ์ 3D)</td><td class="c">5 ต้น</td><td>ใช้จริง 3 ต้น สำรอง 2 ต้น ไฟล์ <code>3d_models/JetBot_Mini_02_Stand_and_Base.stl</code> และ <code>JetBot_Mini_01_Blank_Sign_Face.stl</code></td></tr>
+    <tr><td>Filament</td><td class="c">ตามจำนวนเสา</td><td>สีด้านหรือทึบ เช่น เทาเข้ม ดำ ขาว Infill ฐาน 40-50% ตัวเสา 15-20%</td></tr>
+    <tr><td>สติ๊กเกอร์ป้าย (Matte)</td><td class="c">2 แผ่น A4</td><td>ไฟล์ <code>stickers/JetBot_Thai_Traffic_Signs_A4.pdf</code> 1 แผ่นได้ป้ายแบบละ 1 ใบ ใช้แผ่นแรก แผ่นที่สองเป็นสำรอง สั่งพิมพ์ Actual Size 100% และวัดเส้นสเกลให้ได้ 50 มม.</td></tr>
+    <tr><td>แผนผังวางป้าย</td><td class="c">2 ชุด</td><td>ชุดละ 1 รอบ เก็บเป็นความลับจนถึงเวลาแข่ง</td></tr>
+  </tbody>
+</table>
+<p class="note">ป้ายที่ใช้: ให้เลี้ยวซ้าย (บ.43), ให้เลี้ยวขวา (บ.44), ที่จอดรถ (สค.1)</p>
+
+<h3>7.3 อุปกรณ์กรรมการ</h3>
+<table>
+  <thead><tr><th>รายการ</th><th class="c" style="width:14%">จำนวน</th><th>รายละเอียด</th></tr></thead>
+  <tbody>
+    <tr><td>นาฬิกาจับเวลา</td><td class="c">2 เรือน</td><td>จับเวลาสำรอง ใช้เมื่อโปรแกรมบนหุ่นยนต์ขัดข้อง</td></tr>
+    <tr><td>ใบบันทึกคะแนน</td><td class="c">20 ใบ</td><td>คนละ 2 ใบ (Run 1 และ Run 2)</td></tr>
+    <tr><td>ตลับเมตร</td><td class="c">1 อัน</td><td>ตรวจตำแหน่งเสาป้ายบนสนาม</td></tr>
+    <tr><td>กระดานสรุปผล</td><td class="c">1 ชุด</td><td>ไวท์บอร์ดหรือจอแสดง Net Time ของทุกคน</td></tr>
+    <tr><td>จุดชาร์จแบตเตอรี่</td><td class="c">1 จุด</td><td>ปลั๊กพ่วงใกล้สนาม และแบตเตอรี่สำรองที่ชาร์จเต็ม</td></tr>
+  </tbody>
+</table>
+  </div>
+</details>
+</section>
+
+
+<footer>
+  อ้างอิงจาก docs/competition-rules.md, docs/sign-specs.md, competition/layouts/README.md และ competition/scoresheet.md ในโปรเจกต์ jetbot-mini-bootcamp-nstru โดยลดโจทย์ให้เหลือป้าย 3 แบบสำหรับการแข่งช่วงบ่าย
+</footer>
+
+</main>
+
+<script>
+(() => {
+  const SPEED = 32;   // px ต่อวินาที บนภาพ
+  const TURN = 0.9;   // วินาทีที่ใช้หมุนตัว 90°
+  const LIFT = 1.2;   // วินาทีที่ผู้แข่งหยิบรถมาวางใหม่ นาฬิกากรรมการเดินต่อ
+  // move = วิ่งไปจุด (a = หันไปทิศนั้นระหว่างทาง, lift = ยกรถ ไม่ทิ้งรอย), turn = หมุนอยู่กับที่
+  // องศา: 90 ตะวันออก, 180 ใต้ · pen / bon = วินาทีที่บวก / ลบใน Net Time
+  const steps = [
+    { say: 'ออกจาก START เดินตามเส้น', oled: 'FOLLOW' },
+    { move: [75, 90] },
+    { say: 'A4 ไม่มีป้าย วิ่งตรงไป' },
+    { say: 'กล้องอ่านป้าย: เลี้ยวซ้าย', oled: 'LEFT', sign: 'sgA3' },
+    { move: [75, 150] },
+    { say: 'A3 เลี้ยวซ้าย' },
+    { turn: 90 },
+    { oled: 'FOLLOW', unsign: 'sgA3' },
+    { move: [150, 150] },
+    { say: 'B3 ไม่มีป้าย วิ่งตรงไป' },
+    { say: 'กล้องอ่านป้าย: เลี้ยวขวา', oled: 'RIGHT', sign: 'sgC3' },
+    { move: [180, 150] },
+    { move: [197, 167], a: 135 },
+    { say: 'รถหลุดเส้น ผู้แข่งขอวางใหม่ แล้วกด KEY1 หยุดรถ', oled: 'PAUSE 1', pen: 5, why: 'หลุดเส้น' },
+    { move: [165, 150], a: 90, dur: LIFT, lift: true },
+    { say: 'วางถัดจาก B3 (จุดเขียวที่ทำถูกล่าสุด) หันไปทางตะวันออก กด KEY1 วิ่งต่อ', oled: 'GO' },
+    { move: [172, 150] },
+    { say: 'กล้องอ่านป้ายอีกครั้ง: เลี้ยวขวา', oled: 'RIGHT' },
+    { move: [225, 150] },
+    { say: 'C3 เลี้ยวขวา' },
+    { turn: 180 },
+    { oled: 'FOLLOW', unsign: 'sgC3' },
+    { move: [225, 210] },
+    { say: 'C2 ไม่มีป้าย วิ่งตรงไป' },
+    { say: 'กล้องอ่านป้าย: PARKING', oled: 'PARKING', sign: 'sgC1' },
+    { move: [225, 270] },
+    { say: 'C1 ข้ามจุดเขียว มองหาเส้นตัว T' },
+    { move: [225, 297] },
+    { say: 'ถึงเส้นตัว T หยุดจอดสนิท เวลาค้างบนจอ OLED', oled: 'PARKED', unsign: 'sgC1', bon: 3, why: 'จอดสนิท' },
+  ];
+
+  // แปลงลำดับเหตุการณ์เป็นช่วงเวลา
+  const segs = [], events = [];
+  let x = 75, y = 45, a = 180, t = 0;
+  for (const s of steps) {
+    if (s.move) {
+      const [x1, y1] = s.move, a1 = s.a ?? a;
+      const dur = s.dur ?? Math.hypot(x1 - x, y1 - y) / SPEED;
+      segs.push({ t0: t, dur, x0: x, y0: y, x1, y1, a0: a, a1, lift: !!s.lift });
+      x = x1; y = y1; a = a1; t += dur;
+    } else if (s.turn !== undefined) {
+      segs.push({ t0: t, dur: TURN, x0: x, y0: y, x1: x, y1: y, a0: a, a1: s.turn, lift: false });
+      a = s.turn; t += TURN;
+    } else {
+      events.push({ ...s, t });
+    }
+  }
+  const total = t;
+  const last = segs[segs.length - 1];
+  console.assert(last.x1 === 225 && last.y1 === 297 && !last.lift, 'route must end on the T line');
+
+  const $ = (id) => document.getElementById(id);
+  const robot = $('robot'), trail = $('trail'), log = $('log');
+  const oledText = $('oledText'), oledTime = $('oledTime'), result = $('result'), play = $('play');
+  const scRun = $('scRun'), scPen = $('scPen'), scBon = $('scBon'), scNet = $('scNet');
+  let raf = 0, start = 0, nextEvent = 0, pen = 0, bon = 0, scored = [];
+
+  function pose(T) {
+    let d = 'M75,45';
+    for (const s of segs) {
+      if (T >= s.t0 + s.dur) { d += ` ${s.lift ? 'M' : 'L'}${s.x1},${s.y1}`; continue; }
+      const k = Math.max(0, (T - s.t0) / s.dur);
+      const px = s.x0 + (s.x1 - s.x0) * k, py = s.y0 + (s.y1 - s.y0) * k;
+      if (!s.lift) d += ` L${px},${py}`;
+      return { x: px, y: py, a: s.a0 + (s.a1 - s.a0) * k, d, lifted: s.lift };
+    }
+    return { x: last.x1, y: last.y1, a: last.a1, d, lifted: false };
+  }
+
+  function bump(el) {
+    el.classList.remove('bump');
+    void el.offsetWidth; // เริ่มแอนิเมชันใหม่ทุกครั้งที่คะแนนเปลี่ยน
+    el.classList.add('bump');
+  }
+
+  function draw(T) {
+    const p = pose(T), run = Math.min(T, total);
+    robot.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.a})`);
+    robot.style.opacity = p.lifted ? '.35' : '';
+    trail.setAttribute('d', p.d);
+    oledTime.textContent = `${run.toFixed(1)} s`;
+    while (nextEvent < events.length && events[nextEvent].t <= T) fire(events[nextEvent++]);
+    scRun.textContent = run.toFixed(1);
+    scNet.textContent = (run + pen - bon).toFixed(1);
+  }
+
+  function fire(e) {
+    if (e.oled) oledText.textContent = e.oled;
+    if (e.sign) $(e.sign).querySelector('.ring').classList.add('on');
+    if (e.unsign) $(e.unsign).querySelector('.ring').classList.remove('on');
+    if (e.pen) { pen += e.pen; scPen.textContent = `+${pen}`; bump(scPen); }
+    if (e.bon) { bon += e.bon; scBon.textContent = `−${bon}`; bump(scBon); }
+    if (e.pen || e.bon) { scored.push(e); bump(scNet); }
+    if (e.say) {
+      const li = document.createElement('li');
+      li.innerHTML = `<time>${e.t.toFixed(1)} s</time>`;
+      li.append(e.say);
+      if (e.pen || e.bon) {
+        const tag = document.createElement('span');
+        tag.className = e.pen ? 'penalty' : 'bonus';
+        tag.textContent = e.pen ? ` +${e.pen} วินาที` : ` −${e.bon} วินาที`;
+        li.append(tag);
+      }
+      log.append(li);
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  function reset() {
+    cancelAnimationFrame(raf);
+    nextEvent = 0; pen = 0; bon = 0; scored = [];
+    log.textContent = '';
+    result.textContent = '';
+    oledText.textContent = 'READY';
+    scPen.textContent = '+0';
+    scBon.textContent = '−0';
+    [scPen, scBon, scNet].forEach((el) => el.classList.remove('bump'));
+    document.querySelectorAll('#field .ring').forEach((r) => r.classList.remove('on'));
+    draw(0);
+  }
+
+  function frame(now) {
+    const T = (now - start) / 1000;
+    draw(T);
+    if (T < total) { raf = requestAnimationFrame(frame); return; }
+    const terms = scored.map((e) => (e.pen ? ` + ${e.pen} (${e.why})` : ` − ${e.bon} (${e.why})`)).join('');
+    result.innerHTML = `เวลาวิ่ง ${total.toFixed(1)}${terms} = Net Time <strong>${(total + pen - bon).toFixed(1)} วินาที</strong>`;
+    oledText.textContent = `${total.toFixed(1)} s`; // โปรแกรมจริงค้างเวลาไว้บนจอ
+    play.textContent = 'เล่นอีกครั้ง';
+  }
+
+  function run() {
+    reset();
+    play.textContent = 'กำลังเล่น…';
+    start = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+
+  play.addEventListener('click', run);
+  reset();
+
+  // เล่นเองครั้งแรกเมื่อเลื่อนมาเห็น ยกเว้นผู้ใช้ตั้งค่าลดการเคลื่อนไหว
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((en) => en.isIntersecting)) { io.disconnect(); run(); }
+    }, { threshold: 0.6 });
+    io.observe($('field'));
+  }
+})();
+</script>
+</body>
+</html>
