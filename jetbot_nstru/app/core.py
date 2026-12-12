@@ -1,7 +1,7 @@
 """Browser app for the JetBot: one camera loop, one web page, one panel (tab) per bootcamp module.
 
 The loop reads a frame, hands it to the panel on screen, sends the panel's picture to the page and its
-(left, right) motor command to the robot. Only that loop touches the motors, and it stops them when the page
+(left, right) motor command to the robot. The loop stops the motors when the page
 stops pinging, when another tab is chosen, when Space is pressed and when the program ends.
 
 Add your own panel: subclass Panel, give it a name, title, controls (HTML) and script (JS that sets
@@ -339,7 +339,7 @@ def _open_oled():
         return None
 
 
-def run(panel_types, title, argv=None, options=None):
+def run(panel_types, title, argv=None, options=None, discovery=None):
     """Open the hardware, serve the page and run the camera loop until Ctrl+C."""
     # Closing the Jupyter Terminal tab sends SIGHUP; without this the motors keep their last command.
     for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -352,15 +352,36 @@ def run(panel_types, title, argv=None, options=None):
 
     try:
         robot = open_robot()
+        robot.stop()
     except Exception as exc:
         sys.exit("เปิดมอเตอร์ไม่ได้: {}".format(exc))
     ctx = Context(load_params(), robot=robot, oled=_open_oled(), battery=read_battery_voltage, beep=beep)
     options = options or {}
     panels = [cls(ctx, **options.get(cls.name, {})) for cls in panel_types]
-    app = App(panels, ctx)
+    if discovery is None:
+        app = App(panels, ctx)
+        page = build_page(title, panels)
+        handle, step = app.handle, app.step
+    else:
+        from .studio import Workshop, Controller, studio_page
+        from .motor_guard import MotorGuard
+        app = Workshop(panels, ctx)
+        controller = Controller(app, discovery)
+        handle, step = controller.post, controller.step
+        guard = MotorGuard(robot)
+        page = studio_page(title, panels, discovery.info["deviceId"])
+    live = live_routes(app, title)
+
+    def get(path):
+        if discovery is not None:
+            reply = discovery.get(path)
+            if reply is not None:
+                return reply
+        return live(path)
+
     try:
-        server = MjpegServer(port=args.port, page=build_page(title, panels), on_post=app.handle,
-                             on_get=live_routes(app, title))
+        server = MjpegServer(port=args.port, page=page, on_post=handle,
+                             on_get=get)
     except OSError as exc:
         sys.exit("เปิด port {} ไม่ได้ ({}) ปิด kernel ของ notebook ทุกตัว หรือใช้ --port 8081".format(args.port, exc))
     try:
@@ -377,18 +398,32 @@ def run(panel_types, title, argv=None, options=None):
     moving, fps, last = False, None, time.monotonic()
     with server, camera:
         try:
+            if discovery is not None:
+                guard.thread.start()
             while True:
                 frame = camera.read()
                 now = time.monotonic()
                 instant = 1.0 / max(now - last, 1e-3)
                 fps = instant if fps is None else 0.9 * fps + 0.1 * instant  # smoothed so the HUD is readable
                 last = now
-                picture, motors = app.step(frame, now, fps)
-                moving = drive(robot, motors, moving)
+                if discovery is None:
+                    picture, motors = step(frame, now, fps)
+                    moving = drive(robot, motors, moving)
+                else:
+                    with app.gate:
+                        picture, motors = step(frame, now, fps)
+                        guard.apply(motors, now + .30)
                 server.push(picture)
+                if discovery is not None:
+                    if discovery.last_frame is None:
+                        ctx.show(discovery.info["ssid"] + "\nREADY", big=False)
+                    discovery.frame_processed()
         except KeyboardInterrupt:
             print("\nจบโปรแกรม ค่าที่บันทึกล่าสุดอยู่ใน {}".format(PARAMS_PATH))
         except RuntimeError as exc:  # camera gives no frame while another process holds it
             sys.exit("{}\n{}".format(exc, CAMERA_HINT))
         finally:
-            robot.stop()
+            if discovery is None:
+                robot.stop()
+            else:
+                guard.close()

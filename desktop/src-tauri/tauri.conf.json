@@ -1,0 +1,45 @@
+{
+  "productName": "JetBot Studio",
+  "version": "0.2.0",
+  "identifier": "th.ac.nstru.jetbotstudio",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "JetBot Studio",
+        "width": 1040,
+        "height": 710,
+        "minWidth": 740,
+        "minHeight": 580,
+        "visible": false,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      "capabilities": [
+        {
+          "identifier": "local-main",
+          "windows": ["main"],
+          "permissions": [
+            "core:window:allow-start-dragging",
+            "core:window:allow-close",
+            "core:window:allow-is-fullscreen",
+            "core:window:allow-set-fullscreen",
+            "core:window:allow-minimize"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis"],
+    "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]
+  }
+}

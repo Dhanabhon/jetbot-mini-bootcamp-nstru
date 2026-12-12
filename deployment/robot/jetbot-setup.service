@@ -1,0 +1,16 @@
+[Unit]
+Description=JetBot first boot for a new image only
+After=NetworkManager.service nstru_status.service
+Wants=NetworkManager.service
+Conflicts=nstru_status.service
+ConditionPathExists=!/home/jetson/.jetbot-nstru/robot.conf
+
+[Service]
+Type=simple
+WorkingDirectory=/home/jetson/jetbot-mini-bootcamp-nstru
+ExecStart=/usr/bin/python3 -I /usr/local/lib/jetbot-setup.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

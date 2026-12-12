@@ -1,0 +1,18 @@
+[Unit]
+Description=JetBot Studio for a configured NSTRU robot
+After=NetworkManager.service nvargus-daemon.service nstru_status.service
+Wants=NetworkManager.service nvargus-daemon.service
+Conflicts=nstru_status.service
+ConditionPathExists=/home/jetson/.jetbot-nstru/robot.conf
+
+[Service]
+Type=simple
+User=jetson
+WorkingDirectory=/home/jetson/jetbot-mini-bootcamp-nstru
+ExecStart=/usr/bin/python3 -u jetbot_studio.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

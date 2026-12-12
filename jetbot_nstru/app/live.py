@@ -193,6 +193,17 @@ def live_routes(app, title, robot_name=None):
     """on_get hook for MjpegServer: /live is the page, /live/state the read-only JSON it polls."""
     page = build_live_page(title, robot_name or socket.gethostname())
 
+    if getattr(app, "studio", False):
+        text = page.decode().replace("≤ 90 วิ / รอบ", "ไม่จำกัดเวลารอบ")
+        text = text.replace("รอ Start ที่แท็บ 6–7 ภารกิจ", "รอเริ่มภารกิจ")
+        text = text.replace("2 * b.signs + 2 * b.stops + ", "")
+        text = text.replace('b.signs ? "−2 × " + b.signs : "0"', "String(b.signs)")
+        text = text.replace('b.stops ? "−" + 2 * b.stops : "0"', "String(b.stops)")
+        if robot_name == "DEMO":
+            text = text.replace("IMX219 · ภาพจริง · สิ่งที่โค้ดเห็น", "ภาพสนามจำลอง")
+            text = text.replace("วิ่งจริง", "จำลอง").replace("มุมกล้องของหุ่นยนต์", "กล้องจำลอง")
+        page = text.encode()
+
     def on_get(path):
         if path == "/live":
             return "text/html; charset=utf-8", page

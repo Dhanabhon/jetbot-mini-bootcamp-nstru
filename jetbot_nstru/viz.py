@@ -174,7 +174,8 @@ class MjpegServer:
 
     def __init__(self, port: int = 8080, max_fps: float = 10.0, quality: int = 70, page: bytes = _PAGE,
                  on_post: Optional[Callable[[str, dict], Optional[dict]]] = None,
-                 on_get: Optional[Callable[[str], Optional[Tuple[str, bytes]]]] = None):
+                 on_get: Optional[Callable[[str], Optional[Tuple[str, bytes]]]] = None,
+                 bind: str = "0.0.0.0"):
         """on_post(path, data) gets each POSTed JSON object and returns the JSON reply,
         None for an unknown path (404), or raises ValueError/TypeError for bad input (400).
         on_get(path) serves extra read-only GET paths as (content_type, body), or None for 404."""
@@ -189,7 +190,7 @@ class MjpegServer:
         self._last_push = float("-inf")
         self._stopped = False
         self._cond = threading.Condition()
-        self._httpd = _ThreadingServer(("0.0.0.0", port), _make_handler(self))
+        self._httpd = _ThreadingServer((bind, port), _make_handler(self))
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
 
     @property
