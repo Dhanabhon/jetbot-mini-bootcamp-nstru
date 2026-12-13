@@ -12,10 +12,11 @@ class ManualPanel(Panel):
     title = "ทดลองขับ"
     controls = """
 <style>
+:root{--pad:#233850;--held:#55ebc2;--held-ink:#102433}
 #pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #pad button{touch-action:none;user-select:none;font-size:18px;padding:16px 0}
-#pad button[data-key]{color:var(--text);background:#233850}
-#pad button.held[data-key]{background:#55ebc2;color:#102433}
+#pad button[data-key]{color:var(--text);background:var(--pad)}
+#pad button.held[data-key]{background:var(--held);color:var(--held-ink)}
 </style>
 <h2>กดค้างเพื่อขับ · ปล่อยเพื่อหยุด</h2>
 <label>กำลังมอเตอร์ <b id="manual_v">35%</b><input id="manual_speed" type="range" min="10" max="100" value="35"></label>
@@ -82,7 +83,7 @@ window.addEventListener("pagehide",stop);
 document.addEventListener("visibilitychange",stop);
 document.querySelector("nav")?.addEventListener("click",stop,true);
 $("brake").onclick=()=>{stop();post("/halt").then(activate);};
-$("manual_beep").onclick=()=>act("beep");
+$("manual_beep").onclick=()=>post("/manual/beep").then(r=>say(r.message,r.level)).catch(e=>say(e.message,"bad"));
 """
 
     def __init__(self, ctx):
@@ -99,7 +100,7 @@ $("manual_beep").onclick=()=>act("beep");
             if now >= self.deadline:
                 self._clear()
             if action == "/beep":
-                return {"message": "ส่งเสียงแล้ว" if self.ctx.beep() else "ไม่มีเสียงในโหมดนี้"}
+                return self.ctx.call_robot()
             if action == "/arm":
                 if self.ticket:
                     raise ValueError("มีปุ่มที่กดค้างอยู่")

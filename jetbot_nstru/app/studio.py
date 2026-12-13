@@ -43,6 +43,7 @@ function garage(){
   sets.forEach((v,i)=>{
     const b=document.createElement("button");
     b.textContent="ชุด "+(i+1)+" · "+Math.round(v.max_speed*100)+"%";
+    b.dataset.tip=studioTips.garage;
     b.onclick=()=>load(v);
     $("garage").append(b);
   });
@@ -166,6 +167,75 @@ class Controller:
         self.client = None
         self.expires = 0
         self.request_until = 0
+        self.transfer = None
+        self.moving = False
+
+    def _idle(self, now):
+        panels = self.app.panels
+        race = panels["mission"]
+        maintenance = panels.get("maintenance")
+        return not (self.moving or race.armed or race.running or race.paused or
+                    panels["manual"].ticket or
+                    ("trim" in panels and panels["trim"].timed.running(now)) or
+                    ("pid" in panels and panels["pid"].driver.running) or
+                    (maintenance and (maintenance.pending or maintenance.busy)) or
+                    getattr(self.app.teacher, "training", False))
+
+    def _cancel_transfer(self):
+        self.transfer = None
+        self.app.ctx.show(self.discovery.info["ssid"], big=False)
+
+    def _transfer(self, token, client, action, now):
+        if self.transfer and now >= self.transfer_deadline:
+            self._cancel_transfer()
+        if action == "request":
+            if self.transfer:
+                raise ValueError("มีคำขออยู่แล้ว รอให้คำขอเดิมจบก่อน")
+            if not self._idle(now):
+                raise ValueError("หยุดรถและจบงานที่กำลังทำก่อนเปลี่ยนเครื่อง")
+            if not self.key or self.key.pressed():
+                raise ValueError("ตรวจสอบและปล่อย KEY1 ก่อนส่งคำขอ")
+            self.code = str(1000 + secrets.randbelow(9000))
+            if not self.app.ctx.show("CHANGE " + self.code + "\nHOLD KEY1 3s", big=False):
+                raise ValueError("ตรวจจอ OLED ก่อนเปลี่ยนเครื่อง")
+            self.transfer = (token, client)
+            self.request_until = now + 45
+            self.hold_since = None
+            self.last_sample = now
+        elif self.transfer != (token, client):
+            raise ValueError("คำขอสิ้นสุดแล้ว กรุณาขอเปลี่ยนเครื่องอีกครั้ง")
+        elif action == "cancel":
+            self._cancel_transfer()
+            return {}
+        elif action != "poll":
+            raise ValueError("คำขอไม่ถูกต้อง")
+        self.transfer_deadline = min(self.request_until, now + 3)
+        held = 0 if self.hold_since is None else now - self.hold_since
+        return dict(code=self.code, seconds=int(self.request_until - now + .99),
+                    held=min(3, int(held)))
+
+    def _confirm_transfer(self, now):
+        if now >= self.transfer_deadline or not self._idle(now):
+            self._cancel_transfer()
+            return
+        if now - self.last_sample > .5:
+            self.hold_since = None
+        self.last_sample = now
+        if not self.key.pressed():
+            self.hold_since = None
+        elif self.hold_since is None:
+            self.hold_since = now
+        elif now - self.hold_since >= 3:
+            self.app.handle("/halt", {})
+            self.app.handle("/select", {"panel": "manual"})
+            try:
+                self.discovery.replace_owner(self.transfer[0])
+            except OSError:
+                self._cancel_transfer()
+                return
+            self.client, self.expires = self.transfer[1], now + 1.6
+            self.transfer = None
+            self.app.ctx.show("PAIRED")
 
     def post(self, path, data):
         with self.app.gate:
@@ -179,6 +249,10 @@ class Controller:
             now = self.app._clock()
             if not self.discovery.authorized(token):
                 if self.discovery.paired:
+                    if path == "/transfer":
+                        return self._transfer(token, client, data.get("action"), now)
+                    if path in ("/pair", "/ping"):
+                        return {"otherOwner": True}
                     raise ValueError("รถจับคู่กับเครื่องอื่นแล้ว เปิดจอผู้ชมได้")
                 if not self.key or not self.app.ctx.oled:
                     raise ValueError("ตรวจปุ่ม KEY1 และจอ OLED ก่อนจับคู่")
@@ -192,16 +266,18 @@ class Controller:
                 if self.pending == token and now < self.request_until:
                     return {"pairCode": self.code}
                 raise ValueError("กดจับคู่แล้วตรวจเลขบนจอรถ")
-            if path == "/pair":
+            if path in ("/pair", "/transfer"):
                 return {"paired": True}
             if self.client != client and now < self.expires and path != "/halt":
                 raise ValueError("มีหน้าควบคุมเปิดอยู่แล้ว")
+            if self.transfer and path != "/ping":
+                self._cancel_transfer()
             if path == "/identify":
                 if self.app.racing() or self.app.active == "maintenance":
                     raise ValueError("ออกจากหน้าแข่งหรือดูแลรถก่อนเรียกรถ")
-                self.app.ctx.beep()
-                self.app.ctx.show(self.discovery.info["ssid"], big=False)
-                return {"identified": True}
+                reply = self.app.ctx.call_robot()
+                reply["identified"] = self.app.ctx.show(self.discovery.info["ssid"], big=False)
+                return reply
             if path == "/release":
                 if client == self.client:
                     self.expires = 0
@@ -225,7 +301,12 @@ class Controller:
                         self.pending = None
                         self.app.ctx.show("PAIRED")
                 return frame, None
-            return self.app.step(frame, now, fps)
+            if self.transfer:
+                self._confirm_transfer(self.app._clock())
+                return frame, None
+            picture, motors = self.app.step(frame, now, fps)
+            self.moving = motors is not None
+            return picture, motors
 
 
 PANELS = [ManualPanel, TrimPanel, LinePanel, Tuning, Teacher, RacePanel, MaintenancePanel]
@@ -233,7 +314,7 @@ PANELS = [ManualPanel, TrimPanel, LinePanel, Tuning, Teacher, RacePanel, Mainten
 
 STYLE = """
 <style>
-:root{--bg:#0a1627;--panel:#15273f;--text:#f3f7ff;--muted:#b7c9dd;--line:#304660;--accent:#60eac5;--ok:#60eac5;--bad:#c13246;--control:#c1d3ec;--track:#38516d;--outline:#829ab5}
+:root{--on-color:#f3f7ff;--bg:#0a1627;--panel:#15273f;--text:#f3f7ff;--muted:#b7c9dd;--line:#304660;--accent:#60eac5;--ok:#60eac5;--bad:#c13246;--control:#c1d3ec;--track:#38516d;--outline:#829ab5}
 header,main{max-width:1240px;padding:20px 4vw}
 header{align-items:center}
 h1{color:var(--accent)}
@@ -262,7 +343,14 @@ input[type=checkbox]:checked{background:var(--accent);box-shadow:inset 0 0 0 3px
 .presets{display:flex;gap:8px}.presets button{flex:1;padding:8px}
 #pairing{max-width:480px;margin:10vh auto;padding:28px;border:1px solid var(--line);background:var(--panel);border-radius:20px}
 #pairing:not([hidden])~main,#pairing:not([hidden])~header nav{display:none}
-#pairing p{white-space:pre-line}
+#pairing p{white-space:pre-line;line-height:1.65}
+#pairing:not([hidden])~header{display:none}
+#pairActions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+#pairActions a{color:var(--accent);padding:12px}
+#matchCode{font-size:36px;font-variant-numeric:tabular-nums;color:var(--accent)}
+#matchCode:not([hidden]){display:block;margin:12px 0}
+#pairing [hidden]{display:none}
+#pairing{box-sizing:border-box;width:calc(100% - 32px)}
 @media(max-width:760px){main{grid-template-columns:1fr}}
 </style>
 """
@@ -273,7 +361,43 @@ const storageKey="controller-"+studioId;
 const session={_id:studioId,_client:rnd(),_token:localStorage.getItem(storageKey)||rnd()};
 localStorage.setItem(storageKey,session._token);
 const expected=new URLSearchParams(location.hash.slice(1)).get("id");
-let allowed=false, waiting=false;
+let allowed=false, waiting=false, changing=false, changeTimer;
+function connected(){
+  allowed=true;changing=false;waiting=false;
+  $("pairing").hidden=true;$("identify").hidden=false;
+  $("pairButton").disabled=false;ping();
+}
+function otherOwner(message){
+  allowed=false;waiting=false;changing=false;clearTimeout(changeTimer);
+  document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+  $("pairing").hidden=false;$("identify").hidden=true;
+  $("pairTitle").textContent="เปลี่ยนเครื่องควบคุม";
+  $("pairInfo").textContent=message||"รถจับคู่กับเครื่องอื่นแล้ว ดูกล้องได้ทันที หรือขอควบคุมเมื่อรถหยุดนิ่ง";
+  $("pairButton").hidden=true;$("transferButton").hidden=false;
+  $("transferCancel").hidden=true;$("matchCode").hidden=true;
+}
+async function transfer(action){
+  try{
+    const r=await post("/transfer",{action});
+    if(!changing)return;
+    if(r.paired){connected();return;}
+    $("matchCode").hidden=false;$("matchCode").textContent=r.code;
+    $("pairInfo").textContent="เทียบเลขกับจอรถ ถ้าตรงกันให้กด KEY1 ค้าง 3 วินาที เครื่องเดิมจะหมดสิทธิ์ควบคุม"+(r.held?" (กดแล้ว "+r.held+"/3 วินาที)":"")+" เหลือ "+r.seconds+" วินาที";
+    changeTimer=setTimeout(()=>transfer("poll"),450);
+  }catch(e){if(changing)otherOwner(e.message);}
+}
+$("transferButton").onclick=()=>{
+  changing=true;$("transferButton").hidden=true;$("transferCancel").hidden=false;
+  $("pairInfo").textContent="กำลังขอรหัสจากรถ…";transfer("request");
+};
+$("transferCancel").onclick=async()=>{
+  changing=false;clearTimeout(changeTimer);
+  try{
+    const r=await post("/transfer",{action:"cancel"});
+    if(r.paired){connected();return;}
+    otherOwner("ยกเลิกแล้ว เครื่องเดิมยังควบคุมรถได้");
+  }catch(e){otherOwner(e.message);}
+};
 async function verify(){
   if(expected && expected!==studioId){
     $("pairInfo").textContent="หมายเลขรถไม่ตรง กรุณาปิดแล้วเชื่อมต่อใหม่";
@@ -281,9 +405,8 @@ async function verify(){
   }
   try{
     const result=await post("/pair");
-    if(result.paired){
-      allowed=true;$("pairing").hidden=true;$("identify").hidden=false;ping();return;
-    }
+    if(result.otherOwner){otherOwner();return;}
+    if(result.paired){connected();return;}
     $("pairInfo").textContent="เทียบเลข "+result.pairCode+" บนจอรถ แล้วกด KEY1 หนึ่งครั้งภายใน 45 วินาที";
     if(!waiting)waiting=Date.now();
     if(Date.now()-waiting<43500){setTimeout(verify,700);return;}
@@ -292,8 +415,9 @@ async function verify(){
   waiting=false;$("pairButton").disabled=false;
 }
 $("pairButton").onclick=()=>{$("pairButton").disabled=true;verify();};
-$("identify").onclick=()=>post("/identify").catch(e=>say(e.message,"bad"));
+$("identify").onclick=()=>post("/identify").then(r=>say(r.message,r.level)).catch(e=>say(e.message,"bad"));
 window.addEventListener("pagehide",()=>{
+  if(changing)fetch("/transfer",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({...session,action:"cancel"})});
   if(allowed)fetch("/release",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify(session)});
 });
 """
@@ -301,6 +425,8 @@ window.addEventListener("pagehide",()=>{
 
 def studio_page(title, panels, device_id, demo=False):
     import json
+    from pathlib import Path
+    from .hints import hints
     page = build_page(title, panels).decode()
     page = page.replace("<header>", STYLE + "<header>")
     page = page.replace("บันทึกลง my_params.json", "บันทึกชั่วคราว" if demo else "บันทึกลงรถ")
@@ -309,12 +435,17 @@ def studio_page(title, panels, device_id, demo=False):
     page = page.replace("2 Trim", "ตั้งล้อ").replace("3 เส้นดำ", "มองเส้น").replace("5 ป้าย", "อ่านป้าย")
     prefix = "const studioId=" + json.dumps(device_id) + ";\n"
     if demo:
-        page = page.replace("<header>", """<header><button onclick="post('/reset-track')">วางรถใหม่</button>""")
+        page = page.replace("<header>", """<header><button id="resetTrack" onclick="post('/reset-track')">วางรถใหม่</button>""")
     if not demo:
         page = page.replace('if (offline) { offline = false;', 'if (offline) { document.querySelector("main img").src="/stream"; offline = false;')
-        gate = """<div id="pairing"><h1>เชื่อมต่อรถประจำทีม</h1>
-        <p id="pairInfo">กดจับคู่ แล้วตรวจเลขบน OLED ของรถ</p>
-        <button id="pairButton" class="go">จับคู่ด้วย KEY1</button></div>"""
+        page = page.replace('post("/ping").then(r => {', 'post("/ping").then(r => { if(r.otherOwner){otherOwner("สิทธิ์ควบคุมย้ายไปเครื่องอื่นแล้ว คุณยังดูภาพจากรถได้");return;}')
+        page = page.replace("offline = true; say(", "offline = true; panels.maintenance?.offline(); say(")
+        gate = """<div id="pairing"><h1 id="pairTitle">เชื่อมต่อรถประจำทีม</h1>
+        <strong id="matchCode" hidden></strong><p id="pairInfo" role="status">กดจับคู่ แล้วตรวจเลขบน OLED ของรถ</p>
+        <div id="pairActions"><button id="pairButton" class="go">จับคู่ด้วย KEY1</button>
+        <button hidden id="transferButton" class="go">ขอเปลี่ยนเครื่องควบคุม</button>
+        <button hidden id="transferCancel">ยกเลิกคำขอ</button>
+        <a class="live" href="/live" target="_blank" rel="noopener">เปิดจอผู้ชม</a></div></div>"""
         page = page.replace("<header>", gate + "<header><button hidden id='identify'>เรียกรถ</button>")
         page = page.replace("JSON.stringify(body || {})", "JSON.stringify({...body,...session})")
         start = page.index('window.addEventListener("pagehide"')
@@ -328,4 +459,8 @@ def studio_page(title, panels, device_id, demo=False):
     page = page.replace("DEMO · ", "ทดลอง ").replace(" · บันทึกชั่วคราว", " (บันทึกชั่วคราว)")
     page = page.replace("↑ W", "W เดินหน้า").replace("← A", "A ซ้าย").replace("D →", "D ขวา").replace("↓ S", "S ถอย")
     page = page.replace("จอแสดงผล ↗", "จอผู้ชม")
-    return page.replace("<script>", "<script>" + prefix, 1).encode()
+    page = page.replace("แท็บ 2–4", "หน้าตั้งล้อ มองเส้น และตามเส้น")
+    page = page.replace("วันแข่ง: KEY1 เริ่มจับเวลา · กดอีกครั้งหยุดรถเพื่อวางใหม่ (เวลาเดินต่อ) · กดค้าง 2 วินาทีล้างเวลา",
+                        "กด KEY1 เพื่อเริ่มหรือพัก เวลายังเดินต่อเมื่อพัก กดค้าง 2 วินาทีเพื่อล้างเวลา")
+    tooltip = (Path(__file__).resolve().parents[2] / "desktop/src/tooltip.js").read_text(encoding="utf-8")
+    return page.replace("<script>", "<script>" + prefix + hints(demo) + tooltip, 1).encode()

@@ -10,7 +10,7 @@ test("confirm exit once, with cancel and Escape staying in Studio", async ({page
   await page.getByText("บันทึกคะแนน 8 ทีม").click();
   await page.getByLabel(/เวลาบน OLED/).fill("37.5");
   const dialog=page.getByRole("dialog");
-  await page.getByTitle("ปิด",{exact:true}).click();
+  await page.getByLabel("ปิด",{exact:true}).click();
   await expect(dialog.getByText("ยกเลิก")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -20,7 +20,7 @@ test("confirm exit once, with cancel and Escape staying in Studio", async ({page
   await expect(dialog).toBeHidden();
   await expect(page.getByLabel(/เวลาบน OLED/)).toHaveValue("37.5");
   await expect(page).toHaveTitle("JetBot Studio");
-  await page.getByTitle("ปิด",{exact:true}).click();
+  await page.getByLabel("ปิด",{exact:true}).click();
   await dialog.getByText("ออกจากแอป").click();
   await expect(page).toHaveTitle("confirmed");
 });

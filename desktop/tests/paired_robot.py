@@ -13,12 +13,15 @@ from studio_demo import Track
 with tempfile.TemporaryDirectory() as folder:
     (Path(folder) / "robot.conf").write_text("2")
     discovery = RobotDiscovery(folder)
-    ctx = Context({}, oled=Mock(), save=lambda **data: None)
+    ctx = Context({}, robot=Mock(), battery=lambda:12.2, beep=Mock(return_value=True), oled=Mock(), save=lambda **data: None)
     key = Mock()
     key.pressed.return_value = False
     panels = [ManualPanel(ctx), RacePanel(ctx, key=key), MaintenancePanel(ctx)]
     panels[-1]._execute = Mock()
     panels[-1]._refresh = Mock()
+    panels[-1].units = {"jetbot-studio":"active", "nvargus-daemon":"active",
+                        "nstru_status":"inactive", "jetbot-setup":"missing"}
+    panels[-1].checked = True
     app = Workshop(panels, ctx)
     gate = Controller(app, discovery)
 

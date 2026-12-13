@@ -21,13 +21,13 @@ test("fullscreen toggle preserves an unfinished score and exit confirmation", as
   await page.getByText("บันทึกคะแนน 8 ทีม").click();
   const time = page.getByLabel(/เวลาบน OLED/);
   await time.fill("37.5");
-  const toggle = page.getByTitle("สลับโหมดเต็มจอ");
+  const toggle = page.getByLabel("สลับโหมดเต็มจอ");
   for (const value of ["false", "true"]) {
     await toggle.click();
     await expect(page.locator("html")).toHaveAttribute("data-fullscreen", value);
     await expect(time).toHaveValue("37.5");
   }
-  await page.getByTitle("ปิด", { exact: true }).click();
+  await page.getByLabel("ปิด", { exact: true }).click();
   await page.getByRole("button", { name: "ยกเลิก" }).click();
   await expect(time).toHaveValue("37.5");
 });

@@ -67,11 +67,20 @@ class Context:
         """Write to the OLED if there is one. The status service may overwrite it, see run()'s hint."""
         self.oled_text = text
         if self.oled is None:
-            return
+            return False
         try:
             self.oled.show(text, big=big)
+            return True
         except (OSError, IOError) as exc:
             print("เขียนจอ OLED ไม่ได้: {}".format(exc))
+            return False
+
+    def call_robot(self):
+        if not self._beep:
+            return {"message": "สนามจำลองไม่มี Buzzer บนรถ"}
+        if not self._beep(duration=.4):
+            return {"message": getattr(self._beep, "error", "ติดต่อ Buzzer ไม่ได้ ตรวจบอร์ด I2C"), "level": "bad"}
+        return {"message": "ส่งคำสั่งเสียงไปที่รถแล้ว", "level": "ok"}
 
     def beep(self):
         return bool(self._beep and self._beep())
@@ -215,7 +224,7 @@ PAGE_HEAD = """<!doctype html><meta charset="utf-8">
 <style>
   /* Hallmark · checked: 2026-12-14 · genre: modern-minimal · shape: app screen · built: the project */
   /* Keep camera and controls visible together. */
-  :root { --button-ink:#101820; --on-color:#fff; --bg:#111; --panel:#1c1d1f; --line:#2c2e31; --text:#e8eff1; --muted:#9aa4a8; --accent:#ef9f27;
+  :root { --button-ink:#101820; --on-color:#f3f7ff; --bg:#111; --panel:#1c1d1f; --line:#2c2e31; --text:#e8eff1; --muted:#9aa4a8; --accent:#ef9f27;
           --ok:#97c459; --bad:#e24b4a; --blue:#2268b2; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
   header { max-width:960px; margin:0 auto; padding:12px 16px 0; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }

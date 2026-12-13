@@ -254,3 +254,98 @@ def test_service_status_and_fixed_commands(monkeypatch):
     with pytest.raises(KeyError):
         maintenance.execute('unknown')
     assert run.call_count == 1
+
+
+def transfer_request(gate, owner):
+    gate.discovery.approve(owner['_token'])
+    new = dict(owner, _token='c'*32, _client='d'*32)
+    assert gate.post('/pair', new.copy()) == {'otherOwner': True}
+    result = gate.post('/transfer', dict(new, action='request'))
+    assert result['code'] in gate.app.ctx.oled_text
+    return new
+
+
+def test_transfer_needs_continuous_hold_and_revokes_old_owner(rig, tmp_path):
+    gate, owner, now = rig
+    new = transfer_request(gate, owner)
+    with pytest.raises(ValueError):
+        gate.post('/transfer', dict(new, _client='e'*32, action='cancel'))
+    with pytest.raises(ValueError):
+        gate.post('/transfer', dict(new, _token='f'*32, action='request'))
+    gate.post('/ping', owner.copy())
+    for tick in range(20):
+        now[0] = tick * .25
+        gate.key.pressed.return_value = tick != 6
+        gate.post('/transfer', dict(new, action='poll'))
+        assert gate.step(None, now[0], 20)[1] is None
+        assert gate.discovery.authorized(owner['_token']) == (tick < 19)
+    assert RobotDiscovery(tmp_path).authorized(new['_token'])
+    assert gate.post('/ping', new.copy())['active'] == 'manual'
+    assert gate.post('/ping', owner.copy()) == {'otherOwner': True}
+    with pytest.raises(ValueError):
+        gate.post('/manual/arm', owner.copy())
+
+
+@pytest.mark.parametrize('cause', ['cancel', 'disconnect', 'owner-drive', 'timeout', 'lost-frames'])
+def test_transfer_abort_keeps_owner(rig, cause):
+    gate, owner, now = rig
+    new = transfer_request(gate, owner)
+    gate.key.pressed.return_value = True
+    gate.step(None, 0, 20)
+    if cause == 'cancel':
+        gate.post('/transfer', dict(new, action='cancel'))
+    if cause == 'owner-drive':
+        gate.post('/manual/arm', owner.copy())
+    if cause == 'lost-frames':
+        for t in (1, 2, 3):
+            now[0] = t
+            gate.post('/transfer', dict(new, action='poll'))
+    now[0] = 46 if cause == 'timeout' else 3.5
+    gate.step(None, now[0], 20)
+    assert gate.discovery.authorized(owner['_token'])
+    if cause != 'lost-frames':
+        assert gate.transfer is None
+
+
+@pytest.mark.parametrize('block', ['arm', 'running', 'paused', 'manual', 'held', 'oled'])
+def test_reject_transfer_while_busy_or_no_confirmation(rig, block):
+    gate, owner, now = rig
+    gate.discovery.approve(owner['_token'])
+    race = gate.app.panels['mission']
+    if block == 'arm':
+        race.armed = True
+    elif block in ('running', 'paused'):
+        setattr(race, block, True)
+    elif block == 'manual':
+        gate.post('/manual/arm', owner.copy())
+    elif block == 'held':
+        gate.key.pressed.return_value = True
+    else:
+        gate.app.ctx.oled.show.side_effect = OSError()
+    with pytest.raises(ValueError):
+        gate.post('/transfer', dict(owner, _token='c'*32, action='request'))
+    assert gate.transfer is None
+    assert gate.discovery.authorized(owner['_token'])
+
+
+def test_both_call_buttons_report_real_buzzer_failure(rig):
+    gate, owner, _ = rig
+    gate.discovery.approve(owner['_token'])
+    beep = gate.app.ctx._beep = Mock(return_value=False, error="ตรวจ Buzzer")
+    for path in ('/identify', '/manual/beep'):
+        reply = gate.post(path, owner.copy())
+        assert reply['message'] == 'ตรวจ Buzzer' and reply['level'] == 'bad'
+        beep.assert_called_with(duration=.4)
+
+
+def test_maintenance_beep_and_pending_action_are_exclusive(maintenance):
+    panel, gate, owner, now = maintenance
+    sound = gate.app.ctx._beep = Mock(return_value=True)
+    assert gate.post('/maintenance/beep', owner.copy())['level'] == 'ok'
+    sound.assert_called_once_with(duration=.4)
+    gate.post('/maintenance/request', dict(owner, target='camera'))
+    with pytest.raises(ValueError):
+        gate.post('/maintenance/beep', owner.copy())
+    with pytest.raises(ValueError):
+        gate.post('/transfer', dict(owner, _token='c'*32, action='request'))
+    assert sound.call_count == 1

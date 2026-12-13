@@ -46,6 +46,7 @@ class MaintenancePanel(Panel):
         self.until = self.refresh_at = self.last_frame = float("-inf")
         self.message = ""
         self.units = {}
+        self.checked = False
         self.fps = 0
 
     def _refresh(self):
@@ -53,13 +54,14 @@ class MaintenancePanel(Panel):
             self.units = services()
         except (OSError, subprocess.SubprocessError):
             self.units = {}
+        self.checked = True
 
     def state(self):
         now = self.ctx.clock()
         if now >= self.refresh_at:
             self.refresh_at = now + 5
             threading.Thread(target=self._refresh, daemon=True).start()
-        return dict(robot=self.discovery.info["ssid"], units=self.units,
+        return dict(robot=self.discovery.info["ssid"], units=self.units, checked=self.checked,
                     camera=round(self.fps, 1) if now - self.last_frame < 2 else None,
                     driver=self.ctx.robot is not None, oled=self.ctx.oled is not None,
                     key=self.key is not None, battery=self.ctx.battery(),
@@ -71,6 +73,10 @@ class MaintenancePanel(Panel):
         if action == "/cancel":
             self.halt("ยกเลิกแล้ว")
             return self.state()
+        if action == "/beep":
+            if self.busy or self.pending or self.ctx.clock() - self.last_frame >= 2:
+                raise ValueError("รอให้รถหยุดและระบบพร้อมก่อนทดสอบเสียง")
+            return self.ctx.call_robot()
         target = data.get("target")
         if action != "/request" or not isinstance(target, str) or target not in COMMANDS:
             raise ValueError("คำสั่งดูแลรถไม่ถูกต้อง")
@@ -117,11 +123,19 @@ class MaintenancePanel(Panel):
 <style>
 /* Hallmark · checked: 2026-12-14 · genre: modern-minimal · shape: app screen · built: the project */
 /* Status stays beside the camera. Disruptive actions require the board button. */
-:root{--maint-shade:rgb(3 10 20 / 78%);--maint-alert:#ffabb1}
+:root{--maint-shade:rgb(3 10 20 / 78%);--maint-alert:#ff8893;--maint-ok:#67e698;--maint-wait:#ffd077}
 #maint_status{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:0;font-size:15px}
 #maint_status dt{color:var(--muted)}
 #maint_status dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
-#maint_status dd[data-warn=true]{color:var(--maint-alert)}
+#maint_status dd,#maint_health{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+#maint_health{justify-content:flex-start;font-size:18px;font-weight:650;margin:0}
+#maint_sound_status,#maint_status dd,#maint_health{color:var(--maint-wait)}
+#maint_sound_status[data-state=ok],#maint_status dd[data-state=ok],#maint_health[data-state=ok]{color:var(--maint-ok)}
+#maint_sound_status[data-state=bad],#maint_status dd[data-state=bad],#maint_health[data-state=bad]{color:var(--maint-alert)}
+#maint_sound_status:before,#maint_status dd:before,#maint_health:before{content:attr(data-icon);display:grid;place-items:center;border:2px solid currentColor;border-radius:50%;width:1.12em;height:1.12em;font-size:.86em;font-weight:800;flex:none;line-height:1}
+#maint_health:before{font-size:1.2em}
+#maint_status dt{align-self:center}
+#maint_status dt:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 #maint_status dt:nth-of-type(6),#maint_status dd:nth-of-type(6){padding-top:12px;border-top:1px solid var(--line)}
 #maint_dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;width:min(380px,78vw)}
 #maint_dialog::backdrop{background:var(--maint-shade)}
@@ -130,10 +144,20 @@ class MaintenancePanel(Panel):
 section[data-panel=maintenance] .row2{grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr))}
 #maint_reboot:enabled{background:transparent;border:1px solid var(--maint-alert);color:var(--maint-alert)}
 #maint_action{color:var(--accent);margin:0}
+#maint_sound{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+#maint_sound_status{display:flex;align-items:center;gap:8px;margin:0;font-size:15px}
+#maint_answer:not([hidden]){display:flex;gap:8px}
+#maint_sound [hidden]{display:none}
+#maint_sound button{padding:8px 12px}
 </style>
 <h2 id="maint_name">ตรวจระบบรถ</h2>
+<p role="status" id="maint_health" data-icon="…">กำลังตรวจระบบ</p>
 <dl id="maint_status"></dl>
-<p class="hint">ระบบจอเดิมและตัวตั้งค่าครั้งแรกควรปิดอยู่เมื่อใช้ Studio</p>
+<div id="maint_sound">
+<p id="maint_sound_status" data-icon="?" role="status">Buzzer ยังไม่ทดสอบ</p>
+<button id="maint_beep">ทดสอบเสียง</button>
+<div id="maint_answer" hidden><button id="maint_heard" class="go">ได้ยิน</button>
+<button id="maint_silent">ไม่ได้ยิน</button></div></div>
 <div class="row2">
 <button disabled data-maint="studio">รีสตาร์ต Studio</button>
 <button disabled data-maint="camera">รีสตาร์ตกล้องและ Studio</button>
@@ -151,26 +175,71 @@ const dlg=$("maint_dialog"), ok=$("maint_ok"), cancel=$("maint_cancel"), detail=
 const buttons=[...document.querySelectorAll("[data-maint]")];
 const names=["กล้อง","แบตเตอรี่","ไดรเวอร์มอเตอร์","จอ OLED และ KEY1","พื้นที่ว่าง",
              "JetBot Studio","บริการกล้อง","ระบบจอเดิม","ตั้งค่าครั้งแรก"];
-const cells=names.map(name=>{
+const help=["ตรวจว่าภาพจากกล้องยังเข้ามาและแสดงจำนวนภาพต่อวินาที","ถ้าต่ำกว่า 11.1 V ให้เรียกวิทยากรตรวจแบตเตอรี่",
+ "ตรวจว่าเปิดไดรเวอร์ได้ ยังไม่ได้ทดสอบการหมุนของล้อ","ตรวจว่าพบอุปกรณ์จอและปุ่มบนบอร์ด",
+ "ควรเหลืออย่างน้อย 2 GiB สำหรับเก็บภาพและโมเดล","บริการที่รับคำสั่งจากเครื่องควบคุม",
+ "ระบบที่ส่งภาพจากกล้องให้ Studio","ปิดไว้เพื่อให้ Studio ใช้จอ OLED ได้","ปิดไว้เมื่อตั้งชื่อรถเสร็จแล้ว"];
+const cells=names.map((name,i)=>{
   const label=document.createElement("dt"), cell=document.createElement("dd");
-  label.textContent=name; $("maint_status").append(label,cell); return cell;
+  label.dataset.tip=help[i];label.tabIndex=0;label.textContent=name; $("maint_status").append(label,cell); return cell;
 });
 const labels={active:"ทำงาน",inactive:"ปิด",failed:"ขัดข้อง",missing:"ไม่ได้ติดตั้ง",
               activating:"กำลังเริ่ม",deactivating:"กำลังหยุด"};
 let robot="",target="",waiting=false,sending=false;
-function row(i,value,warn=false){cells[i].textContent=value;cells[i].dataset.warn=String(warn);}
+function mark(el,value,state){
+  el.dataset.state=state;
+  el.dataset.icon={ok:"✓",bad:"!",wait:"…",unknown:"?"}[state];
+  if(el.textContent!==value)el.textContent=value;
+  el.setAttribute("aria-label",({ok:"ปกติ",bad:"ควรตรวจสอบ",wait:"กำลังตรวจ",unknown:"ยังไม่ทราบ"})[state]+" "+value);
+}
+const sound=$("maint_sound_status"), soundTest=$("maint_beep"), answer=$("maint_answer");
+let testing=false;
+soundTest.onclick=async()=>{
+  if(testing)return;
+  testing=true;soundTest.disabled=true;
+  mark(sound,"กำลังทดสอบ Buzzer","wait");
+  try{
+    const result=await post("/maintenance/beep");
+    if(result.level!=="ok")throw new Error(result.message);
+    mark(sound,"ได้ยินเสียงจากรถไหม","wait");
+    soundTest.hidden=true;answer.hidden=false;$("maint_heard").focus();
+  }catch(e){mark(sound,e.message,"bad");}
+  finally{testing=false;}
+};
+function recordSound(heard){
+  mark(sound,heard?"Buzzer ได้ยินเสียง":"ไม่ได้ยินเสียง ให้แจ้งวิทยากรตรวจ Buzzer",heard?"ok":"bad");
+  answer.hidden=true;soundTest.hidden=false;soundTest.textContent="ทดสอบอีกครั้ง";soundTest.focus();
+}
+$("maint_heard").onclick=()=>recordSound(true);
+$("maint_silent").onclick=()=>recordSound(false);
+let firstFrame=0;
 panels.maintenance={show(s){
   robot=s.robot;
   $("maint_name").textContent="ตรวจระบบ "+robot;
-  row(0,s.camera==null?"รอภาพ":s.camera+" FPS",s.camera==null);
-  row(1,s.battery==null?"อ่านไม่ได้":s.battery.toFixed(2)+" V",s.battery==null);
-  row(2,s.driver?"เปิดแล้ว":"ไม่พบ",!s.driver);
-  row(3,(s.oled?"พบจอ":"ไม่พบจอ")+" / "+(s.key?"พบปุ่ม":"ไม่พบปุ่ม"),!s.oled||!s.key);
-  row(4,s.free+" GiB");
+  if(!firstFrame)firstFrame=Date.now();
+  const camera=s.camera>0;
+  mark(cells[0],camera?s.camera+" FPS":"รอภาพ",camera?"ok":Date.now()-firstFrame<2000?"wait":"bad");
+  mark(cells[1],s.battery==null?"อ่านไม่ได้":s.battery.toFixed(2)+" V",s.battery==null?"unknown":s.battery<11.1?"bad":"ok");
+  mark(cells[2],s.driver?"พร้อม":"ไม่พบ",s.driver?"ok":"bad");
+  mark(cells[3],s.oled&&s.key?"พบทั้งคู่":!s.oled&&!s.key?"ไม่พบทั้งคู่":s.oled?"ไม่พบปุ่ม":"ไม่พบจอ",s.oled&&s.key?"ok":"bad");
+  mark(cells[4],s.free+" GiB",s.free<2?"bad":"ok");
   ["jetbot-studio","nvargus-daemon","nstru_status","jetbot-setup"].forEach((unit,i)=>{
     const state=s.units[unit];
-    row(5+i,labels[state]||"ยังไม่มีข้อมูล",state==="failed"||(i<2&&state&&state!=="active"));
+    const normal=i<2?state==="active":["inactive","missing"].includes(state);
+    const status=normal?"ok":!state||state==="unknown"?(s.checked?"unknown":"wait"):
+      ["activating","deactivating"].includes(state)?"wait":"bad";
+    mark(cells[5+i],normal&&state==="inactive"?"ปิดตามปกติ":labels[state]||(s.checked?"ไม่ทราบ":"กำลังตรวจ"),status);
   });
+  const problem=cells.findIndex(c=>c.dataset.state==="bad");
+  const unknown=cells.findIndex(c=>c.dataset.state==="unknown");
+  const health=$("maint_health");
+  if(s.busy)mark(health,"กำลังเริ่มระบบใหม่","wait");
+  else if(problem>=0)mark(health,"ควรตรวจสอบ"+names[problem],"bad");
+  else if(sound.dataset.state==="bad")mark(health,"ควรตรวจสอบ Buzzer","bad");
+  else if(unknown>=0)mark(health,"ยังตรวจ"+names[unknown]+"ไม่ได้","unknown");
+  else if(cells.some(c=>c.dataset.state==="wait"))mark(health,"กำลังตรวจระบบ","wait");
+  else mark(health,"ระบบที่ตรวจอัตโนมัติปกติ","ok");
+  soundTest.disabled=!!(testing||s.busy||s.pending||!camera);
   for(const b of buttons)b.disabled=!!(s.busy||s.pending||!s.key||!s.oled||s.camera==null);
   $("maint_action").textContent=s.pending?"กดปล่อย KEY1 บนรถเพื่อยืนยันภายใน "+s.seconds+" วินาที":s.message;
   if(s.pending){
@@ -178,6 +247,12 @@ panels.maintenance={show(s){
     detail.textContent=$("maint_action").textContent;
   }else if(waiting&&!sending){dlg.close();waiting=false;}
 }};
+panels.maintenance.offline=()=>{
+  mark($("maint_health"),"ขาดการเชื่อมต่อกับรถ","bad");
+  for(const cell of cells)mark(cell,"ไม่มีข้อมูล","unknown");
+  for(const b of buttons)b.disabled=true;
+  soundTest.disabled=true;
+};
 for(const b of buttons)b.onclick=()=>{
   target=b.dataset.maint;
   $("maint_title").textContent=b.textContent+" "+robot+"?";

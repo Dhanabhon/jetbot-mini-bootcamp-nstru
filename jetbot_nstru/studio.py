@@ -61,6 +61,10 @@ class RobotDiscovery(Discovery):
     def approve(self, token):
         if self.paired:
             raise ValueError("จับคู่แล้ว")
+        self.replace_owner(token)
+
+    def replace_owner(self, token):
+        """Commit the new digest before revoking the old session in memory."""
         tmp = self.file.with_suffix(".new")
         tmp.write_text(self.digest(token))
         os.replace(str(tmp), str(self.file))

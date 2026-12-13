@@ -1,3 +1,4 @@
+import "./tooltip.js";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
@@ -136,16 +137,16 @@ function Studio() {
         <strong>JetBot Studio</strong>
         <span>NSTRU Mini Bootcamp</span>
         <div className="window">
-          <button title="ย่อ" onClick={() => getCurrentWindow().minimize()}>
+          <button aria-label="ย่อ" data-tip="ย่อหน้าต่าง" onClick={() => getCurrentWindow().minimize()}>
             <Minus />
           </button>
           <button
-            title="สลับโหมดเต็มจอ"
+            aria-label="สลับโหมดเต็มจอ" data-tip="สลับระหว่างหน้าต่างและเต็มจอ"
             onClick={() => toggleFullscreen()}
           >
             <Square />
           </button>
-          <button title="ปิด" onClick={askExit}>
+          <button aria-label="ปิด" data-tip="ปิดหน้าต่าง" onClick={askExit}>
             <X />
           </button>
         </div>
@@ -163,10 +164,10 @@ function Studio() {
                 <p>
                   {profile.ssid} / ID {profile.deviceId.slice(0, 8)}
                 </p>
-                <button disabled={busy} onClick={reconnect}>
+                <button data-tip="เชื่อมต่อ Wi-Fi ของรถที่บันทึกไว้ แล้วตรวจรหัสเครื่อง" disabled={busy} onClick={reconnect}>
                   <Wifi /> เชื่อมต่อรถประจำทีม
                 </button>
-                <button
+                <button data-tip="เลือกทีมใหม่โดยไม่เปลี่ยนเจ้าของรถ"
                   className="alt"
                   disabled={busy}
                   onClick={() => setForget(true)}
@@ -177,8 +178,8 @@ function Studio() {
                   <div className="confirm">
                     ลืมรถที่จำไว้บนเครื่องนี้? สิทธิ์ควบคุมบนรถยังอยู่
                     <div className="tools">
-                      <button onClick={() => setForget(false)}>ยกเลิก</button>
-                      <button
+                      <button data-tip="กลับไปใช้รถประจำทีมเดิม" onClick={() => setForget(false)}>ยกเลิก</button>
+                      <button data-tip="ลบข้อมูลรถบนคอมเครื่องนี้เท่านั้น"
                         className="danger"
                         onClick={() => {
                           localStorage.removeItem(savedKey);
@@ -202,7 +203,7 @@ function Studio() {
               <>
                 <h1>ค้นหาหุ่นยนต์</h1>
                 <p>เปิดรถแล้วหาชื่อ Wi-Fi ที่ตรงกับเลขบนจอรถ</p>
-                <button
+                <button data-tip="ค้นหา Wi-Fi ของ JetBot ในห้อง"
                   className={selected ? "alt" : ""}
                   disabled={busy}
                   onClick={scan}
@@ -211,14 +212,14 @@ function Studio() {
                 </button>
               </>
             )}
-            <button
+            <button data-tip="ฝึกขับและสอน AI บนคอมโดยไม่ต้องเปิดรถ"
               className="alt"
               onClick={() => perform(() => invoke<void>("demo"))}
               disabled={busy}
             >
               <MonitorPlay /> เปิดสนามจำลอง
             </button>
-            <button
+            <button data-tip="กรอกผลสองรอบและจัดอันดับทีม"
               className="alt"
               disabled={busy}
               onClick={() => setScore(true)}
@@ -228,7 +229,7 @@ function Studio() {
             <div className="list">
               {!profile &&
                 names.map((name) => (
-                  <button
+                  <button data-tip="เลือกชื่อที่ตรงกับจอรถแล้วตรวจการเชื่อมต่อ"
                     key={name}
                     className={selected === name ? "row chosen" : "row"}
                     disabled={busy}
@@ -254,10 +255,10 @@ function Studio() {
             (robot.status === "setup" || robot.status === "confirm") ? (
               <>
                 <p>ตรวจเลขประจำเครื่อง {robot.deviceId.slice(0, 8)} บนรถ</p>
-                <button disabled={busy} onClick={()=>launch(false)}>
+                <button data-tip="เปิดหน้าตั้งค่าบนรถและยืนยันด้วย KEY1" disabled={busy} onClick={()=>launch(false)}>
                   {robot.status === "setup" ? "ตั้งชื่อรถใหม่" : "ยืนยันเครือข่ายใหม่"}
                 </button>
-                <button
+                <button data-tip="กลับไปเลือก Wi-Fi หลังตั้งชื่อรถ"
                   className="alt"
                   disabled={busy}
                   onClick={()=>{select("");setRobot(undefined);setNames([])}}
@@ -268,10 +269,10 @@ function Studio() {
             ) : robot ? (
               <>
                 <p>ได้รับภาพจากกล้องแล้ว / ID {robot.deviceId.slice(0, 8)}</p>
-                <button disabled={busy} onClick={() => launch(false)}>
+                <button data-tip="ขับรถ ปรับจูน หรือขอเปลี่ยนเครื่องควบคุม" disabled={busy} onClick={() => launch(false)}>
                   เปิดหน้าควบคุม <ArrowRight />
                 </button>
-                <button
+                <button data-tip="ดูภาพกล้องและสถานะโดยไม่สั่งรถ"
                   disabled={busy}
                   className="alt"
                   onClick={() => launch(true)}
@@ -280,7 +281,7 @@ function Studio() {
                 </button>
                 <label>
                   ชื่อเล่นรถบนเครื่องนี้
-                  <input
+                  <input data-tip="ตั้งชื่อที่จำง่ายบนคอมเครื่องนี้"
                     placeholder="เช่น สายฟ้า"
                     value={nickname}
                     maxLength={24}
@@ -298,7 +299,7 @@ function Studio() {
                     "var(--team-7)",
                     "var(--team-8)",
                   ].map((c, i) => (
-                    <button
+                    <button data-tip="เลือกสีประจำทีมบนคอมเครื่องนี้"
                       key={c}
                       aria-label={"สี " + (i + 1)}
                       aria-pressed={color === c}
@@ -307,14 +308,14 @@ function Studio() {
                     />
                   ))}
                 </div>
-                <button
+                <button data-tip="ให้แอปเชื่อม Wi-Fi ของทีมอัตโนมัติเมื่อเปิด"
                   aria-pressed={auto}
                   className="alt"
                   onClick={() => setAuto(!auto)}
                 >
                   {auto ? "✓" : "○"} ต่อ Wi-Fi รถเมื่อเปิดแอป
                 </button>
-                <button className="alt" disabled={busy} onClick={save}>
+                <button data-tip="บันทึกชื่อ สี และการเชื่อมต่อของรถบนเครื่องนี้" className="alt" disabled={busy} onClick={save}>
                   จำรถและบันทึก
                 </button>
               </>
@@ -325,7 +326,7 @@ function Studio() {
                   <br />
                   แล้วตรวจว่าได้รถถูกคัน
                 </p>
-                <button
+                <button data-tip="ตรวจว่าต่อรถถูกคันและกล้องพร้อม"
                   className={selected ? "" : "alt"}
                   disabled={busy}
                   onClick={inspect}
@@ -352,8 +353,8 @@ function Studio() {
         <p id="exit-description">หน้าควบคุมและจอผู้ชมจะปิดด้วย ถ้าเริ่มแข่งด้วย KEY1 รถจะยังวิ่งต่อ</p>
         {exitError && <p role="alert">ปิดแอปไม่ได้ กรุณาลองอีกครั้ง</p>}
         <div className="tools">
-          <button className="alt" onClick={() => dialog.current?.close()}>ยกเลิก</button>
-          <button className="danger" onClick={() => invoke("confirm_exit").catch(() => setExitError(true))}>ออกจากแอป</button>
+          <button data-tip="กลับไปใช้แอปต่อ" className="alt" onClick={() => dialog.current?.close()}>ยกเลิก</button>
+          <button data-tip="ปิดโปรแกรมและหน้าต่างของ Studio" className="danger" onClick={() => invoke("confirm_exit").catch(() => setExitError(true))}>ออกจากแอป</button>
         </div>
       </dialog>
       <footer>JetBot Studio 0.3 สำหรับการทดลองในห้องอบรม</footer>

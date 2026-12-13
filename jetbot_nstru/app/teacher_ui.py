@@ -67,7 +67,7 @@ CONTROLS = """
 </div>
 <div class="ai_page" hidden>
 <p id="ai_current"></p>
-<label>วิธีอ่านป้าย<select id="ai_mode"><option value="classic">Classic · สีและรูปทรง</option><option value="ai">AI · โมเดลที่ทดสอบ</option><option value="hybrid">Hybrid · ทั้งคู่ต้องอ่านตรงกัน</option></select></label>
+<label>วิธีอ่านป้าย<select id="ai_mode"><option value="classic">Classic (สีและรูปทรง)</option><option value="ai">AI (โมเดลที่ทดสอบ)</option><option value="hybrid">Hybrid (ทั้งคู่ต้องอ่านตรงกัน)</option></select></label>
 <label><span>ยืนยันเมื่ออ่านตรงกัน <b id="ai_voteText">4 จาก 7 ภาพ</b></span><input id="ai_votes" type="range" min="1" max="7" value="4"></label>
 <p class="hint">ลองแบบดูอย่างเดียวในแท็บแข่งก่อนลงสนาม เปิดระบบใหม่จะกลับไปใช้ Classic โมเดลที่บันทึกยังอยู่บนรถ</p>
 <button class="go" id="ai_apply">ใช้กับรถ</button>
@@ -109,7 +109,7 @@ async function gallery(){
     for(const item of data.photos){
       const b=document.createElement("button"), img=document.createElement("img");
       img.src="data:image/jpeg;base64,"+item.src;img.alt=words[label];
-      b.append(img,"ลบภาพ");b.onclick=()=>ask("ลบภาพ"+words[label]+"นี้หรือไม่?",async()=>{
+      b.dataset.tip=studioTips.ai_gallery;b.append(img,"ลบภาพ");b.onclick=()=>ask("ลบภาพ"+words[label]+"นี้หรือไม่?",async()=>{
         if(await cmd("delete",{label,id:item.id})){page=0;gallery();}
       });
       $("ai_gallery").append(b);
@@ -123,7 +123,7 @@ const scoreRows=names.map(name=>{
   $("ai_scene").add(new Option(words[name],name));
   const b=document.createElement("button");
   b.append(words[name],document.createElement("span"));
-  b.onclick=()=>{label=name;page=0;panels.signs.show(current);gallery();};
+  b.dataset.tip=studioTips.ai_classes;b.onclick=()=>{label=name;page=0;panels.signs.show(current);gallery();};
   $("ai_classes").append(b);
   const row=document.createElement("label"),bar=document.createElement("progress"),n=document.createElement("b");
   row.append(words[name],bar,n);$("ai_scores").append(row);return {bar,n,b};
@@ -187,7 +187,7 @@ panels.signs={show(s){
     choices=key;$("ai_models").replaceChildren();
     for(const [i,m] of Object.entries(s.models)){
       const b=document.createElement("button");b.textContent=(s.preview===Number(i)?"เลือกแล้ว ":"")+"ช่อง "+i+" · "+m.count+" ภาพ · แม่นยำ "+Math.round(m.accuracy*100)+"% จาก "+m.validation+" ภาพ";
-      b.onclick=()=>cmd("preview",{slot:Number(i)});$("ai_models").append(b);
+      b.dataset.tip=studioTips.ai_models;b.onclick=()=>cmd("preview",{slot:Number(i)});$("ai_models").append(b);
     }
   }
   const top=Math.max(...s.scores);

@@ -120,11 +120,17 @@ class Oled:
         self._display.display()
 
 
+def _board_bus():
+    try:
+        from smbus import SMBus
+    except ImportError:
+        from smbus2 import SMBus
+    return SMBus(BATTERY_I2C_BUS)
+
+
 def read_battery_voltage() -> float:
     """Battery voltage in volts. VERIFY ON ROBOT: register and scale come from Yahboom's battery display."""
-    import smbus
-
-    bus = smbus.SMBus(BATTERY_I2C_BUS)
+    bus = _board_bus()
     try:
         high, low = bus.read_i2c_block_data(BATTERY_I2C_ADDRESS, BATTERY_REGISTER, 2)
     finally:
@@ -139,9 +145,7 @@ _buzzer_warned = []  # non-empty once the missing-buzzer warning has been logged
 
 def set_buzzer(on: bool) -> None:
     """Switch the expansion-board buzzer on or off. Yahboom's Robot class has no buzzer attribute."""
-    import smbus
-
-    bus = smbus.SMBus(BATTERY_I2C_BUS)
+    bus = _board_bus()
     try:
         bus.write_byte_data(BATTERY_I2C_ADDRESS, BUZZER_REGISTER, 1 if on else 0)
     finally:
@@ -157,6 +161,14 @@ def beep(robot=None, duration: float = 0.1) -> bool:
     try:
         set_buzzer(True)
     except (ImportError, OSError) as exc:
+        if isinstance(exc, ImportError):
+            beep.error = "ไม่พบ smbus หรือ smbus2 สำหรับสั่ง Buzzer"
+        elif isinstance(exc, FileNotFoundError):
+            beep.error = "ไม่พบ " + (exc.filename or "อุปกรณ์ I2C") + " ตรวจไดรเวอร์ I2C และแพ็กเกจ smbus"
+        elif isinstance(exc, PermissionError):
+            beep.error = "บัญชี jetson ไม่มีสิทธิ์ใช้อุปกรณ์ I2C ของ Buzzer"
+        else:
+            beep.error = "ติดต่อ Buzzer ไม่ได้ ตรวจบอร์ดและสาย I2C (bus {})".format(BATTERY_I2C_BUS)
         if not _buzzer_warned:
             log.warning("buzzer unreachable on I2C bus %d: %s", BATTERY_I2C_BUS, exc)
             _buzzer_warned.append(True)

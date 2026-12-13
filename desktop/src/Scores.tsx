@@ -101,7 +101,7 @@ export function Scores({ back }: { back: () => void }) {
   return (
     <main className="scores">
       <section>
-        <button className="alt" onClick={back}>
+        <button data-tip="กลับไปเชื่อมต่อรถ ผลที่บันทึกยังอยู่" className="alt" onClick={back}>
           <ArrowLeft /> กลับหน้ารถ
         </button>
         <h2>
@@ -114,7 +114,7 @@ export function Scores({ back }: { back: () => void }) {
           <span>ดีที่สุด</span>
         </div>
         {order.map(({ i, k }) => (
-          <button
+          <button data-tip="เลือกทีมเพื่อดูหรือแก้ผลการแข่งขัน"
             key={i}
             className={"scoreline row " + (team === i ? "chosen" : "")}
             onClick={() => setTeam(i)}
@@ -132,10 +132,10 @@ export function Scores({ back }: { back: () => void }) {
           </button>
         ))}
         <div className="tools">
-          <button className="alt" onClick={exportScores}>
+          <button data-tip="เก็บผลทุกทีมเป็นไฟล์สำหรับเปิดในตารางคำนวณ" className="alt" onClick={exportScores}>
             ส่งออก CSV
           </button>
-          <button className="alt" onClick={() => setConfirm(true)}>
+          <button data-tip="เปิดหน้าถามก่อนล้างผลทุกทีม" className="alt" onClick={() => setConfirm(true)}>
             เริ่มงานใหม่
           </button>
         </div>
@@ -143,8 +143,8 @@ export function Scores({ back }: { back: () => void }) {
           <div className="confirm">
             ล้างผลทั้ง 8 ทีมบนเครื่องนี้?
             <div className="tools">
-              <button onClick={() => setConfirm(false)}>ยกเลิก</button>
-              <button
+              <button data-tip="กลับไปดูผลโดยไม่ลบข้อมูล" onClick={() => setConfirm(false)}>ยกเลิก</button>
+              <button data-tip="ลบผลทั้งสองรอบของทุกทีมบนเครื่องนี้"
                 className="danger"
                 onClick={() => {
                   save(runs.map(() => [blank(), blank()]));
@@ -162,7 +162,7 @@ export function Scores({ back }: { back: () => void }) {
         <small>ทีม 0{team + 1} สำหรับกรรมการ</small>
         <div className="tools">
           {[0, 1].map((j) => (
-            <button
+            <button data-tip="เลือกรอบที่ต้องการกรอกผล"
               key={j}
               className={round === j ? "" : "alt"}
               onClick={() => setRound(j)}
@@ -173,7 +173,7 @@ export function Scores({ back }: { back: () => void }) {
         </div>
         <label>
           เวลาบน OLED (วินาที)
-          <input
+          <input data-tip="กรอกเวลาบนจอรถเป็นวินาที ทศนิยมได้สองตำแหน่ง"
             inputMode="decimal"
             value={r.time}
             onChange={(e) => {
@@ -192,14 +192,14 @@ export function Scores({ back }: { back: () => void }) {
         ).map(([k, title]) => (
           <div key={k} className="counter">
             {title}
-            <button
+            <button data-tip="ลดจำนวนครั้งที่บันทึกไว้หนึ่งครั้ง"
               aria-label={"ลด" + title}
               onClick={() => edit({ [k]: Math.max(0, r[k] - 1) })}
             >
               −
             </button>
             <b>{r[k]}</b>
-            <button
+            <button data-tip="เพิ่มจำนวนครั้งที่บันทึกอีกหนึ่งครั้ง"
               aria-label={"เพิ่ม" + title}
               onClick={() =>
                 edit({ [k]: Math.min(k === "signs" ? 3 : 99, r[k] + 1) })
@@ -210,14 +210,14 @@ export function Scores({ back }: { back: () => void }) {
           </div>
         ))}
         <div className="tools">
-          <button
+          <button data-tip="เลือกเมื่อจอดสนิทเพื่อหักเวลา 3 วินาที"
             className={r.park ? "" : "alt"}
             aria-pressed={r.park}
             onClick={() => edit({ park: !r.park })}
           >
             จอดสนิท −3
           </button>
-          <button
+          <button data-tip="ทำเครื่องหมายว่าทีมวิ่งไม่จบรอบนี้"
             className={r.dnf ? "danger" : "alt"}
             aria-pressed={r.dnf}
             onClick={() => edit({ dnf: !r.dnf })}

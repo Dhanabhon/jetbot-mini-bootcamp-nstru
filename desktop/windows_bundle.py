@@ -40,6 +40,8 @@ def package(output):
                 src.extractall(runtime)
         for name in ("JetBot-Studio.exe", "WebView2Loader.dll"):
             shutil.copy(ROOT / "src-tauri/target/windows" / name, folder)
+        (runtime / "desktop/src").mkdir(parents=True)
+        shutil.copy(ROOT / "src/tooltip.js", runtime / "desktop/src")
         shutil.copy(ROOT.parent / "studio_demo.py", runtime)
         shutil.copytree(ROOT.parent / "jetbot_nstru", runtime / "jetbot_nstru",
                         ignore=lambda _, names: [n for n in names if n != "app" and not n.endswith(".py")])
