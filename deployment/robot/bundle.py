@@ -6,7 +6,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 prefix = "jetbot-studio-0.3"
 files = ["LICENSE", "models/resnet18-f37072fd.pth", "jetbot_studio.py", "studio_setup.py", "tools/robot_setup.py",
-         "tools/status_display.py", "deployment/robot/hotspot.py", "desktop/README.md", "deployment/robot/service.sh", "deployment/robot/provision.py",
+         "tools/status_display.py", "deployment/robot/hotspot.py", "deployment/robot/upgrade.py", "desktop/README.md", "deployment/robot/service.sh", "deployment/robot/provision.py",
          "deployment/robot/jetbot-studio.service", "deployment/robot/jetbot-setup.service"]
 files.extend(str(f.relative_to(root)) for f in sorted((root / "jetbot_nstru").rglob("*.py")))
 with tarfile.open(sys.argv[1], "w:gz") as archive:

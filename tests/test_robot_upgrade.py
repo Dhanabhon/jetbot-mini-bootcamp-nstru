@@ -1,0 +1,83 @@
+import shutil
+
+import pytest
+
+from deployment.robot import upgrade as u
+
+
+@pytest.fixture
+def robot(tmp_path, monkeypatch):
+    for name in ('OLD', 'TARGET', 'CONFIG', 'UNIT'):
+        monkeypatch.setattr(u, name, tmp_path / getattr(u, name).name)
+    monkeypatch.setattr(u, 'HOME', tmp_path)
+    u.CONFIG.mkdir()
+    (u.CONFIG / 'studio.id').write_text('team-five')
+    (u.CONFIG / 'studio.owner').write_text('paired')
+    u.UNIT.write_text('old service')
+    stage = tmp_path / 'stage'
+    (stage / 'deployment/robot').mkdir(parents=True)
+    (stage / 'models').mkdir()
+    (stage / 'deployment/robot' / u.SERVICE).write_text('new service')
+    calls = []
+    monkeypatch.setattr(u, 'active', lambda action, service=u.SERVICE: service == u.SERVICE)
+    monkeypatch.setattr(u, 'systemctl', lambda *args: calls.append(args))
+    monkeypatch.setattr(u, 'install_unit', lambda path: shutil.copyfile(path, u.UNIT))
+    monkeypatch.setattr(u.subprocess, 'check_output', lambda args: b'' if args[0] == 'ss' else
+                        b'{"status":"ready","ssid":"JETBOT-05","deviceId":"team-five"}')
+    return stage, calls
+
+
+@pytest.mark.parametrize('version', ['OLD', 'TARGET'])
+@pytest.mark.parametrize('clean', [True, False])
+@pytest.mark.parametrize('failed', [True, False])
+def test_replace(robot, version, clean, failed):
+    stage, calls = robot
+    current = getattr(u, version)
+    (current / 'dataset/signs').mkdir(parents=True)
+    (current / 'dataset/signs/model-A.npz').write_text('trained')
+    (current / 'my_params.json').write_text('{"speed": 20}')
+    if failed:
+        with pytest.raises(RuntimeError, match='identity'):
+            u.replace(stage, current, 'JETBOT-06', clean)
+        assert u.UNIT.read_text() == 'old service'
+        assert (current / 'my_params.json').is_file()
+        assert u.TARGET.exists() == (version == 'TARGET')
+    else:
+        u.replace(stage, current, 'JETBOT-05', clean)
+        assert u.UNIT.read_text() == 'new service'
+        assert (u.TARGET / 'my_params.json').exists() != clean
+        assert (u.TARGET / 'dataset/signs/model-A.npz').read_text() == 'trained'
+    assert calls[0] == ('stop', u.SERVICE)
+    assert calls[-1] == ('start', u.SERVICE)
+    backup, = u.HOME.glob('.studio-backup-*')
+    assert (backup / u.CONFIG.name / 'studio.owner').read_text() == 'paired'
+    assert (backup / u.SERVICE).read_text() == 'old service'
+    assert (u.CONFIG / 'studio.id').read_text() == 'team-five'
+
+
+def test_newer_installation_is_never_replaced(robot):
+    (u.HOME / 'jetbot-studio-0.4').mkdir()
+    with pytest.raises(SystemExit, match='downgrade'):
+        u.installed()
+    assert not robot[1]
+
+
+def test_backup_failure_restarts_old_service_without_swapping(robot, monkeypatch):
+    stage, calls = robot
+    u.OLD.mkdir()
+    def no_space(*args, **kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(shutil, "copytree", no_space)
+    with pytest.raises(OSError, match="disk full"):
+        u.replace(stage, u.OLD, 'JETBOT-05', False)
+    assert u.UNIT.read_text() == 'old service'
+    assert calls == [('stop', u.SERVICE), ('start', u.SERVICE)]
+    assert not u.TARGET.exists()
+
+
+def test_camera_timeout_blocks_reboot(robot, monkeypatch):
+    monkeypatch.setattr(u.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(u.subprocess, 'check_output', lambda args:
+                        b'{"status":"stale","ssid":"JETBOT-05","deviceId":"team-five"}')
+    with pytest.raises(RuntimeError, match='not become ready'):
+        u.verify('JETBOT-05', 'team-five')

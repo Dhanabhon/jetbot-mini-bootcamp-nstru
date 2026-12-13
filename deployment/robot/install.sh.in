@@ -1,17 +1,15 @@
 #!/bin/bash
-# Self-extracting first install for robots with a JetBot image.
+# Offline installer and updater for robots with a JetBot image.
 set -euo pipefail
 fail() { echo "$*" >&2; exit 1; }
 [[ $# == 0 || ( $# == 1 && $1 == --check ) ]] || fail "Usage: bash $0 [--check]"
 [[ $(id -un) == jetson && $HOME == /home/jetson ]] || fail "Run as jetson without sudo."
 target=$HOME/jetbot-studio-0.3
-[[ ! -e $target && ! -L $target ]] || fail "Existing $target left untouched."
-if systemctl is-enabled --quiet jetbot-studio.service || systemctl is-active --quiet jetbot-studio.service; then
-    fail "Studio already installed. Follow the upgrade guide in desktop/README.md."
-fi
-for command in curl nmcli iw ip ss systemctl sudo hostnamectl; do
+for command in flock curl nmcli iw ip ss systemctl sudo hostnamectl; do
     command -v "$command" >/dev/null || fail "Missing $command."
 done
+exec 9<"$HOME"
+flock -n 9 || fail "Another installer is running."
 unset STUDIO_LAN_IFACE
 stage=$(mktemp -d "$HOME/.studio-install.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -34,6 +32,9 @@ for module in ('Adafruit_SSD1306', 'PIL', 'RPi.GPIO'):
 if not (find_spec('torch') and find_spec('torchvision')):
     print("Warning: AI training needs torch and torchvision.")
 PY
+result=0
+/usr/bin/python3 -B -m deployment.robot.upgrade "$@" || result=$?
+if [[ $result != 10 ]]; then exit "$result"; fi
 profile=nstru-hotspot
 profiles=$(nmcli -g NAME con show)
 password=new
