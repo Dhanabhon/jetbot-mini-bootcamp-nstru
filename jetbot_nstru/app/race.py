@@ -59,8 +59,8 @@ def open_key1():
     from ..hardware import Key1
     try:
         return Key1()
-    except Exception as exc:  # the race still runs from the page's Start button
-        print("อ่านปุ่ม KEY1 ไม่ได้ ({}) ใช้ปุ่ม Start บนหน้าเว็บแทน".format(exc))
+    except Exception as exc:
+        print("อ่านปุ่ม KEY1 ไม่ได้ ({})".format(exc))
         return None
 
 

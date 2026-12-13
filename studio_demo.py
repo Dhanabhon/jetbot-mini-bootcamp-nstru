@@ -13,7 +13,8 @@ import numpy as np
 from jetbot_nstru.app.core import Context
 from jetbot_nstru.app.studio import Workshop, ManualPanel, Tuning, studio_page
 from jetbot_nstru.app.live import live_routes
-from jetbot_nstru.app.race import RacePanel, TrimPanel, LinePanel, SignPanel
+from jetbot_nstru.app.race import RacePanel, TrimPanel, LinePanel
+from jetbot_nstru.app.teacher import Teacher
 from jetbot_nstru.studio import Discovery
 from jetbot_nstru.viz import MjpegServer
 
@@ -46,10 +47,29 @@ class Track:
         return frame
 
 
+def draw_sign(frame, label, now):
+    if label == "none":
+        return
+    x, y = 160 + int(18*math.sin(2*now)), 86 + int(9*math.cos(2*now))
+    r = 34 + int(4*math.sin(3*now))
+    white, blue = (255, 255, 255), (235, 82, 22)
+    if label == "parking":
+        cv2.rectangle(frame, (x-r, y-r), (x+r, y+r), blue, -1)
+        cv2.putText(frame, "P", (x-17, y+19), cv2.FONT_HERSHEY_SIMPLEX, 1.6, white, 5)
+    elif label == "stop":
+        cv2.circle(frame, (x, y), r, (18, 22, 230), -1)
+        cv2.putText(frame, "STOP", (x-25, y+6), cv2.FONT_HERSHEY_SIMPLEX, .57, white, 2)
+    else:
+        cv2.circle(frame, (x, y), r, blue, -1)
+        dx, dy = {"left": (-21, 0), "right": (21, 0), "straight": (0, -21)}[label]
+        cv2.arrowedLine(frame, (x-dx, y-dy), (x+dx, y+dy), white, 7, tipLength=.42)
+
+
 def serve(directory, launch=False):
     title = "DEMO · สนามจำลอง · บันทึกชั่วคราว"
     ctx = Context({}, save=lambda **data: ctx.params.update(data), battery=lambda: 12.1)
-    panels = [ManualPanel(ctx), TrimPanel(ctx), LinePanel(ctx), Tuning(ctx), SignPanel(ctx, directory),
+    teacher = Teacher(ctx, directory, demo=True)
+    panels = [ManualPanel(ctx), TrimPanel(ctx), LinePanel(ctx), Tuning(ctx), teacher,
               RacePanel(ctx, key=False, log_path=os.path.join(directory, "demo.csv"))]
     app = Workshop(panels, ctx)
     live = live_routes(app, title, "DEMO")
@@ -73,7 +93,10 @@ def serve(directory, launch=False):
         while True:
             now = time.monotonic()
             with app.gate:
-                image, motors = app.step(track.frame(), now, 20.)
+                frame = track.frame()
+                if app.active in ("signs", "mission"):
+                    draw_sign(frame, teacher.scene, now)
+                image, motors = app.step(frame, now, 20.)
                 track.advance(motors, min(.1, now - last))
             last = now
             server.push(image)

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from jetbot_nstru.app.core import Context
-from jetbot_nstru.app.studio import Controller, Workshop, ManualPanel, RacePanel, studio_page
+from jetbot_nstru.app.studio import Controller, Workshop, ManualPanel, MaintenancePanel, RacePanel, studio_page
 from jetbot_nstru.studio import RobotDiscovery
 from jetbot_nstru.viz import MjpegServer
 from studio_demo import Track
@@ -16,7 +16,9 @@ with tempfile.TemporaryDirectory() as folder:
     ctx = Context({}, oled=Mock(), save=lambda **data: None)
     key = Mock()
     key.pressed.return_value = False
-    panels = [ManualPanel(ctx), RacePanel(ctx, key=key)]
+    panels = [ManualPanel(ctx), RacePanel(ctx, key=key), MaintenancePanel(ctx)]
+    panels[-1]._execute = Mock()
+    panels[-1]._refresh = Mock()
     app = Workshop(panels, ctx)
     gate = Controller(app, discovery)
 

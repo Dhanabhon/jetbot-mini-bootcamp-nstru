@@ -213,8 +213,10 @@ PAGE_HEAD = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TITLE</title>
 <style>
-  :root { --bg:#111; --panel:#1c1d1f; --line:#2c2e31; --text:#e8eff1; --muted:#9aa4a8; --accent:#ef9f27;
-          --ok:#97c459; --bad:#e24b4a; --blue:#378add; }
+  /* Hallmark · checked: 2026-12-14 · genre: modern-minimal · shape: app screen · built: the project */
+  /* Keep camera and controls visible together. */
+  :root { --button-ink:#101820; --on-color:#fff; --bg:#111; --panel:#1c1d1f; --line:#2c2e31; --text:#e8eff1; --muted:#9aa4a8; --accent:#ef9f27;
+          --ok:#97c459; --bad:#e24b4a; --blue:#2268b2; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
   header { max-width:960px; margin:0 auto; padding:12px 16px 0; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
   header h1 { font-size:17px; margin:0; flex:1 1 auto; }
@@ -225,11 +227,11 @@ PAGE_HEAD = """<!doctype html><meta charset="utf-8">
   nav button[aria-selected=true] { color:var(--text); background:var(--panel); box-shadow:inset 0 -2px var(--accent); }
   main { max-width:960px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns:minmax(0,3fr) minmax(240px,2fr); }
   @media (max-width:700px) { main { grid-template-columns:1fr; } }
-  img { width:100%; height:auto; image-rendering:pixelated; border-radius:6px; background:#000; }
+  img { width:100%; height:auto; image-rendering:pixelated; border-radius:6px; background:var(--bg); }
   .side { display:grid; gap:12px; align-content:start; }
-  section { background:var(--panel); border-radius:6px; padding:16px; display:grid; gap:14px; align-content:start; }
+  section { background:var(--panel); color:var(--text); border-radius:6px; padding:16px; display:grid; gap:16px; align-content:start; }
   section[hidden] { display:none; }
-  h2 { font-size:15px; margin:0; } h3 { font-size:14px; margin:0; color:var(--muted); font-weight:600; }
+  h1,h2 { text-wrap:balance; } h2 { font-size:15px; margin:0; } h3 { font-size:14px; margin:0; color:var(--muted); font-weight:600; }
   label { display:grid; gap:4px; color:var(--muted); }
   label b { color:var(--text); font-variant-numeric:tabular-nums; }
   label.row { display:flex; gap:8px; align-items:center; }
@@ -237,11 +239,11 @@ PAGE_HEAD = """<!doctype html><meta charset="utf-8">
   input[type=number], input[type=text] { font:inherit; padding:8px; border-radius:6px; border:1px solid var(--line);
                                          background:var(--bg); color:var(--text); min-width:0; }
   .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  button { font:inherit; padding:10px; border:0; border-radius:6px; font-weight:600; cursor:pointer; color:#111; background:var(--muted); }
+  button { font:inherit; padding:12px; border:0; border-radius:6px; font-weight:600; cursor:pointer; color:var(--button-ink); background:var(--muted); }
   button:focus-visible, input:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
-  button:active { transform:translateY(1px); } button:disabled { opacity:.4; cursor:default; }
-  .go { background:var(--ok); } .halt { background:var(--bad); color:#fff; } .save { background:var(--accent); }
-  .blue { background:var(--blue); color:#fff; }
+  button:active { transform:translateY(1px); } button:disabled { background:var(--line);color:var(--muted);cursor:not-allowed; }
+  .go { background:var(--ok); } .halt { background:var(--bad); color:var(--on-color); } .save { background:var(--accent); }
+  .blue { background:var(--blue); color:var(--on-color); }
   .big { font-size:28px; font-weight:700; font-variant-numeric:tabular-nums; margin:0; }
   .hint { margin:0; color:var(--muted); font-size:13px; } .hint b { color:var(--text); }
   table { border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:13px; }

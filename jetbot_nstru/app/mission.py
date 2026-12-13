@@ -24,10 +24,10 @@ SIGN_NAMES = ("LEFT", "RIGHT", "STRAIGHT", "STOP", "PARKING")
 SHOWN_EVENTS = 8
 
 
-def observe(frame, line_cfg, voter, sign_cfg=SignConfig()):
+def observe(frame, line_cfg, voter, sign_cfg=SignConfig(), detector=detect_sign):
     """Everything the FSM needs from one frame, plus the raw results for drawing."""
     line_result = detect_line(frame, line_cfg)
-    sign = detect_sign(frame, sign_cfg)
+    sign = detector(frame, sign_cfg)
     confirmed = voter.update(sign.label if sign else None)
     green_bottom = None
     if line_result.green_box is not None:
@@ -137,6 +137,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.watch_only = watch_only
         self.compensate = True
         self.log_path = log_path
+        self.detector = detect_sign
         self.voter = SignVoter(window=7, min_votes=4)
         self.running = False
         self.message, self.level = "", ""
@@ -172,7 +173,15 @@ $("mission_save").addEventListener("click", () => act("save"));
     # ---- camera loop ---------------------------------------------------------------------------------------
 
     def step(self, frame, now, fps):
-        observation, line_result, sign = observe(frame, self.ctx.line, self.voter)
+        try:
+            observation, line_result, sign = observe(frame, self.ctx.line, self.voter, detector=self.detector)
+        except Exception:
+            if self.detector is detect_sign:
+                raise
+            self.halt("อ่านป้าย AI ไม่ได้ หยุดรถแล้ว")
+            self.level = "bad"
+            self.message = "อ่านป้าย AI ไม่ได้ กลับไปทดสอบโมเดลหรือเลือก Classic"
+            return frame, None
         command, motors = None, None
         with self._lock:
             if self.running:

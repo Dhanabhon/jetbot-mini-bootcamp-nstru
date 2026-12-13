@@ -7,7 +7,12 @@ case "${1:-}" in
   check)
     /usr/bin/python3 -c 'from jetbot_nstru.app.race import RACE_PANELS; from jetbot_nstru.studio import Discovery; from tools.robot_setup import saved_robot_number; assert saved_robot_number(), "missing robot.conf"'
     command -v curl >/dev/null
-    nmcli -t -f NAME connection show --active | grep -Ex 'nstru-hotspot|nstru-studio-ap'
+    if [ -n "${STUDIO_LAN_IFACE:-}" ]; then
+      ip -o -4 addr show dev "$STUDIO_LAN_IFACE" scope global | grep ' inet '
+    else
+      nmcli -t -f NAME connection show --active | grep -Ex 'nstru-hotspot|nstru-studio-ap' ||
+        { echo 'No JetBot hotspot. For a trusted LAN set STUDIO_LAN_IFACE=wlan0.' >&2; exit 1; }
+    fi
     ;;
   firstboot)
     # Only new, prepared images. Never replace the current bootcamp hotspot.

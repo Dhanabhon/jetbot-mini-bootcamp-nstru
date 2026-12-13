@@ -42,7 +42,7 @@ def package(output):
             shutil.copy(ROOT / "src-tauri/target/windows" / name, folder)
         shutil.copy(ROOT.parent / "studio_demo.py", runtime)
         shutil.copytree(ROOT.parent / "jetbot_nstru", runtime / "jetbot_nstru",
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
+                        ignore=lambda _, names: [n for n in names if n != "app" and not n.endswith(".py")])
         shutil.copy(ROOT.parent / "LICENSE", folder)
         (folder / "README.txt").write_text("แตกไฟล์ทั้งชุดก่อน เปิด JetBot-Studio.exe บน Windows 11 x64 ที่มี WebView2\n"
             "ทดลองได้โดยกด เปิดสนามจำลอง ห้ามแยกไฟล์ exe ออกจากโฟลเดอร์นี้\n", encoding="utf-8-sig")

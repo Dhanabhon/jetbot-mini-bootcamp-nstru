@@ -1,6 +1,6 @@
 {
   "productName": "JetBot Studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "th.ac.nstru.jetbotstudio",
   "build": {
     "beforeDevCommand": "npm run dev",

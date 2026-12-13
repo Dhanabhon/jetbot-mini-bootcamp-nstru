@@ -4,7 +4,7 @@ Unicode true
 !define APP "JetBot Studio"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\JetBotStudio"
 Name "${APP}"
-OutFile "JetBot-Studio-0.2-Windows-x64-Setup.exe"
+OutFile "JetBot-Studio-0.3-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\JetBot Studio"
 RequestExecutionLevel user
 SetCompressor zlib
@@ -30,7 +30,7 @@ Section
   CreateShortcut "$DESKTOP\JetBot Studio.lnk" "$INSTDIR\JetBot-Studio.exe"
   CreateShortcut "$SMPROGRAMS\JetBot Studio.lnk" "$INSTDIR\JetBot-Studio.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.2.0-beta.1"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.3.0-beta.1"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\JetBot-Studio.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1

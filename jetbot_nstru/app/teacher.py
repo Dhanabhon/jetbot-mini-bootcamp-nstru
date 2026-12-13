@@ -1,0 +1,224 @@
+"""The Studio sign lab. Only the paired POST routes can return saved photos."""
+import base64
+from pathlib import Path
+import re
+import threading
+
+import cv2
+
+from .. import sign_learning as ml
+from ..signs import Detection, SignConfig, SignVoter, classify, detect_sign, sign_features
+from .core import Panel
+from .signs import DATASET_DIR, Viewer, render
+from .teacher_ui import CONTROLS, SCRIPT
+
+
+def integer(value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError("ค่านอกช่วงที่กำหนด")
+    return value
+
+
+class Teacher(Panel):
+    name = "signs"
+    title = "สอน AI"
+    controls = CONTROLS
+    script = SCRIPT
+
+    def __init__(self, ctx, directory=DATASET_DIR, demo=False):
+        super().__init__(ctx)
+        self.demo = demo
+        self.folder = Path(directory)
+        self.viewer = Viewer(str(self.folder), ml.NAMES)
+        self.features = ml.Features(demo)
+        self.config = self.applied_config = SignConfig()
+        self.models = {}
+        self.message = ""
+        for slot in range(1, 4):
+            if self.path(slot).is_file():
+                try:
+                    self.models[slot] = ml.load(self.path(slot), demo)
+                except Exception:
+                    self.message = "อ่านโมเดลไม่ได้ในช่อง {}".format(slot)
+        self.preview = self.active = None
+        self.mode = "classic"
+        self.threshold, self.votes = 70, 4
+        self.applied_threshold, self.applied_votes = .7, 4
+        self.scores, self.history = [], []
+        self.training = False
+        self.stop = threading.Event()
+        self.progress = {}
+        self.last = float("-inf")
+        self.scene = "none"
+        self.classic = None
+        self.minimum = 5 if demo else 20
+
+    def path(self, slot):
+        return self.folder / ("model-{}.npz".format(slot))
+
+    def state(self):
+        with self._lock:
+            return dict(counts=dict(self.viewer.counts), minimum=self.minimum, demo=self.demo,
+                        training=self.training, progress=dict(self.progress), history=list(self.history),
+                        message=self.message, scores=self.scores, classic=self.classic,
+                        preview=self.preview, mode=self.mode, activeSlot=self.active,
+                        threshold=self.threshold, votes=self.votes, scene=self.scene,
+                        balance=round(self.config.turn_balance*100), extent=round(self.config.square_extent*100),
+                        appliedThreshold=round(100*self.applied_threshold), appliedVotes=self.applied_votes,
+                        models={str(i): {k: m[k] for k in ("accuracy", "count", "validation")}
+                                for i, m in self.models.items()})
+
+    def _gallery(self, label, page):
+        files = sorted((self.folder / label).glob("*.jpg"), key=lambda f: f.stat().st_mtime, reverse=True)
+        photos = []
+        for path in files[page*6:page*6+6]:
+            image = cv2.imread(str(path))
+            if image is None:
+                continue
+            ok, jpg = cv2.imencode(".jpg", cv2.resize(image, (128, 96)))
+            if ok:
+                photos.append(dict(id=path.stem, src=base64.b64encode(jpg).decode("ascii")))
+        return dict(photos=photos, total=len(files))
+
+    def handle(self, action, data):
+        label = data.get("label")
+        if action in ("/scene", "/snap", "/gallery", "/delete") and label not in ml.NAMES:
+            raise ValueError("เลือกประเภทป้ายก่อน")
+        if action == "/stop_train":
+            self.stop.set()
+            return self.state()
+        if self.training:
+            raise ValueError("รอให้ฝึกเสร็จ หรือหยุดฝึกก่อน")
+        if action == "/scene" and self.demo:
+            self.scene = label
+            self.last = float("-inf")
+        elif action == "/snap":
+            if self.ctx.clock() - self.last > 1:
+                raise ValueError("รอภาพใหม่จากกล้อง")
+            result = self.viewer.handle(action, data)
+            self.message = result["message"]
+            if result["saved"]:
+                self.message = "เก็บภาพแล้ว"
+            else:
+                raise ValueError(self.message)
+        elif action == "/gallery":
+            return self._gallery(label, integer(data.get("page", 0), 0, 10000))
+        elif action == "/delete":
+            photo = data.get("id")
+            if not isinstance(photo, str) or not re.fullmatch("[a-f0-9]{12}", photo):
+                raise ValueError("รหัสภาพไม่ถูกต้อง")
+            try:
+                (self.folder / label / (photo + ".jpg")).unlink()
+            except OSError:
+                raise ValueError("ลบภาพไม่ได้ ลองเปิดคลังอีกครั้ง")
+            self.viewer.counts[label] -= 1
+            self.message = "ลบภาพแล้ว"
+        elif action == "/set":
+            if "mask" in data:
+                self.viewer.handle(action, data)
+            if "threshold" in data:
+                self.threshold = integer(data["threshold"], 30, 99)
+            if "balance" in data:
+                self.config = self.config._replace(turn_balance=integer(data["balance"], 5, 50)/100.)
+            if "extent" in data:
+                self.config = self.config._replace(square_extent=integer(data["extent"], 75, 99)/100.)
+            if "votes" in data:
+                self.votes = integer(data["votes"], 1, 7)
+        elif action == "/train":
+            slot = integer(data.get("slot"), 1, 3)
+            if self.active == slot:
+                raise ValueError("เลือกช่องอื่นเพื่อเก็บโมเดลที่ใช้อยู่")
+            if slot in self.models and data.get("replace") is not True:
+                raise ValueError("ยืนยันก่อนเขียนทับโมเดล")
+            if min(self.viewer.counts.values()) < self.minimum:
+                raise ValueError("เก็บภาพให้ครบทั้ง 6 กลุ่มก่อน")
+            epochs = integer(data.get("epochs"), 1, 30)
+            rate = data.get("rate")
+            if rate not in (.1, .5, 1.5) or type(data.get("augment")) is not bool:
+                raise ValueError("ตรวจค่าฝึกอีกครั้ง")
+            self.stop.clear()
+            self.training, self.progress, self.history = True, dict(epochs=epochs), []
+            self.message, self.scores = "กำลังอ่านภาพ", []
+            self.worker = threading.Thread(target=self._train, args=(slot, epochs, rate, data["augment"]), daemon=True)
+            self.worker.start()
+        elif action == "/preview":
+            slot = integer(data.get("slot"), 1, 3)
+            if slot not in self.models:
+                raise ValueError("ยังไม่มีโมเดลในช่องนี้")
+            self.preview, self.scores = slot, []
+            self.message = "ยกป้ายให้กล้องดู"
+        elif action == "/deploy":
+            mode = data.get("mode")
+            if mode not in ("classic", "ai", "hybrid"):
+                raise ValueError("เลือกวิธีอ่านป้าย")
+            if mode != "classic" and (not self.scores or self.preview not in self.models or
+                                      self.ctx.clock() - self.last > 1):
+                raise ValueError("ทดสอบโมเดลกับภาพสดก่อนใช้งาน")
+            self.mode = mode
+            self.active = None if mode == "classic" else self.preview
+            self.applied_config = self.config
+            self.race.detector = self.detect
+            self.race.voter = SignVoter(2*self.votes-1, self.votes)
+            self.applied_threshold, self.applied_votes = self.threshold / 100., self.votes
+            self.message = "เลือกวิธีอ่านป้ายสำหรับรอบต่อไปแล้ว"
+        else:
+            return None
+        return self.state()
+
+    def _train(self, slot, epochs, rate, augment):
+        def report(values):
+            with self._lock:
+                self.progress.update(values)
+                if "epoch" in values:
+                    self.message = "กำลังฝึก"
+                    self.history.append(values)
+        try:
+            result = ml.fit(self.folder, self.features, epochs, rate, augment, self.stop, report)
+            if result is None or self.stop.is_set():
+                self.message = "หยุดฝึกแล้ว เก็บโมเดลเดิมไว้"
+            else:
+                ml.save(self.path(slot), result)
+                with self._lock:
+                    self.models[slot] = result
+                    self.preview = slot
+                    self.message = "บันทึกโมเดลช่อง {} แล้ว ลองยกป้ายใหม่ให้กล้องดู".format(slot)
+        except Exception as exc:
+            self.message = "ฝึกไม่ได้ ตรวจภาพ พื้นที่ว่าง และ ResNet18 ({})".format(str(exc)[:120])
+        finally:
+            self.training = False
+
+    def predict(self, frame, slot):
+        m = self.models[slot]
+        return ml.softmax(ml.normalize(self.features(frame), m["center"]) @ m["weights"])
+
+    def detect(self, frame, cfg):
+        if self.mode == "classic":
+            return detect_sign(frame, self.applied_config)
+        scores = self.predict(frame, self.active)
+        i = int(scores.argmax())
+        name = ml.NAMES[i].upper()
+        if name == "NONE" or scores[i] < self.applied_threshold:
+            return None
+        if self.mode == "hybrid":
+            classic = detect_sign(frame, self.applied_config)
+            return classic if classic and classic.label == name else None
+        h, w = frame.shape[:2]
+        return Detection(name, float(scores[i]), (0, 0, w-1, h-1))
+
+    def halt(self, message):
+        self.last = float("-inf")
+        self.scores = []
+
+    def step(self, frame, now, fps):
+        self.viewer.put_frame(frame)
+        self.last = now
+        features = sign_features(frame, self.config)
+        classic = classify(features, self.config) if features else None
+        self.classic = classic.label.lower() if classic else "none"
+        if not self.training and self.preview:
+            try:
+                self.scores = self.predict(frame, self.preview).tolist()
+            except Exception as exc:
+                self.preview, self.scores = None, []
+                self.message = "ทดสอบไม่ได้ ({})".format(str(exc)[:120])
+        return render(frame, features, classic.label if classic else None, self.viewer.current_mask(), fps, self.config), None

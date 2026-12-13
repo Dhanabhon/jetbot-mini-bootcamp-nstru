@@ -18,7 +18,7 @@ class ManualPanel(Panel):
 #pad button.held[data-key]{background:#55ebc2;color:#102433}
 </style>
 <h2>กดค้างเพื่อขับ · ปล่อยเพื่อหยุด</h2>
-<label>กำลังมอเตอร์ <b id="manual_v">20%</b><input id="manual_speed" type="range" min="10" max="35" value="20"></label>
+<label>กำลังมอเตอร์ <b id="manual_v">35%</b><input id="manual_speed" type="range" min="10" max="100" value="35"></label>
 <div id="pad">
 <span></span><button data-key="w">↑ W</button><span></span>
 <button data-key="a">← A</button><button id="brake" class="halt">หยุด</button><button data-key="d">D →</button>
@@ -113,7 +113,7 @@ $("manual_beep").onclick=()=>act("beep");
                 return {}
             key, speed, seq = data.get("key"), data.get("speed"), data.get("seq")
             if (action != "/drive" or type(key) is not str or key not in DIRECTIONS or
-                    type(speed) is not int or not 10 <= speed <= 35 or type(seq) is not int or seq <= self.seq):
+                    type(speed) is not int or not 10 <= speed <= 100 or type(seq) is not int or seq <= self.seq):
                 self._clear()
                 raise ValueError("คำสั่งขับไม่ถูกต้อง")
             self.seq = seq

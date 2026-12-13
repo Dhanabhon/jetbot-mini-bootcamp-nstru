@@ -5,8 +5,10 @@ import time
 
 from .core import App, build_page
 from .manual import ManualPanel
+from .maintenance import MaintenancePanel
 from .pid import PidPanel
-from .race import KeyPresses, LinePanel, RacePanel, SignPanel, TrimPanel
+from .teacher import Teacher
+from .race import KeyPresses, LinePanel, RacePanel as BaseRacePanel, TrimPanel
 
 
 class Tuning(PidPanel):
@@ -54,6 +56,67 @@ garage();
 """
 
 
+class RacePanel(BaseRacePanel):
+    """On a real Studio robot the page can arm a run, but only KEY1 can start it."""
+    armed = False
+    controls = BaseRacePanel.controls.replace(
+        'id="mission_start">Start', 'id="mission_start">เตรียมแข่ง')
+    script = BaseRacePanel.script + """
+const showRace = panels.mission.show;
+panels.mission.show = s => {
+  showRace(s);
+  $("mission_start").textContent = s.armed ? "รอกด KEY1 บนรถ" : "เตรียมแข่ง";
+  $("mission_start").disabled = !s.can_arm;
+  $("mission_stop").disabled = !(s.armed || s.running || s.paused);
+  $("mission_stop").textContent = s.armed ? "ยกเลิก (Space)" : "Stop (Space)";
+};
+"""
+
+    def handle(self, action, data):
+        if action == "/start":
+            with self._lock:
+                if not self._can_arm() or self.key.pressed():
+                    raise ValueError("ตรวจปุ่ม KEY1 และปล่อยปุ่มก่อนเตรียมแข่ง")
+                self.presses = KeyPresses()
+                self.armed = True
+                self.message = self.level = ""
+                self.ctx.show("READY")
+                return self._snapshot()
+        if action == "/stop":
+            self.armed = False
+        return super().handle(action, data)
+
+    def halt(self, message):
+        self.armed = False
+        super().halt(message)
+
+    def _toggle(self, now):
+        if not (self.armed or self.running or self.paused):
+            return
+        self.armed = False
+        super()._toggle(now)
+
+    def _clear(self):
+        self.armed = False
+        super()._clear()
+        self.message = ""
+
+    def _can_arm(self):
+        return (self.key is not None and not self.running and not self.paused and
+                not self.armed and not (self.result and self.result["finished"]))
+
+    def _snapshot(self):
+        state = super()._snapshot()
+        finished = self.result is not None and self.result["finished"]
+        idle = not (self.running or self.paused or finished)
+        state.update(armed=self.armed, can_arm=self._can_arm())
+        if self.key is None:
+            state["key"] = "ไม่พบปุ่ม KEY1 จึงเริ่มแข่งไม่ได้"
+        elif idle:
+            state["key"] = "วางรถที่จุดเริ่ม แล้วกดปล่อย KEY1 บนรถ" if self.armed else "กดเตรียมแข่งก่อน แล้วจึงกด KEY1 บนรถ"
+        return state
+
+
 class Workshop(App):
     """Serialize control transitions with the frame loop, including physical KEY1 events."""
     studio = True
@@ -61,6 +124,9 @@ class Workshop(App):
     def __init__(self, panels, ctx, clock=time.monotonic):
         super().__init__(panels, ctx, clock)
         self.gate = threading.RLock()
+        self.teacher = self.panels.get("signs")
+        if isinstance(self.teacher, Teacher):
+            self.teacher.race = self.panels["mission"]
 
     def racing(self):
         race = self.panels["mission"]
@@ -68,6 +134,12 @@ class Workshop(App):
 
     def handle(self, path, data):
         with self.gate:
+            if isinstance(self.teacher, Teacher) and self.teacher.training and path not in (
+                    "/ping", "/halt", "/signs/stop_train"):
+                raise ValueError("รถหยุดระหว่างฝึก AI กดหยุดฝึกก่อนเปลี่ยนหน้า")
+            maintenance = self.panels.get("maintenance")
+            if maintenance and maintenance.busy and path not in ("/ping", "/halt"):
+                raise ValueError("กำลังเริ่มระบบใหม่")
             if self.racing() and path not in ("/ping", "/halt", "/mission/stop"):
                 raise ValueError("กำลังแข่ง ปรับค่าได้หลังจบรอบ")
             if path in ("/halt", "/mission/stop") and self.panels["mission"].paused:
@@ -86,6 +158,9 @@ class Controller:
     def __init__(self, app, discovery):
         self.app, self.discovery = app, discovery
         self.key = app.panels["mission"].key
+        if "maintenance" in app.panels:
+            panel = app.panels["maintenance"]
+            panel.key, panel.discovery = self.key, discovery
         self.presses = KeyPresses()
         self.pending = None
         self.client = None
@@ -122,8 +197,8 @@ class Controller:
             if self.client != client and now < self.expires and path != "/halt":
                 raise ValueError("มีหน้าควบคุมเปิดอยู่แล้ว")
             if path == "/identify":
-                if self.app.racing():
-                    raise ValueError("กำลังแข่ง")
+                if self.app.racing() or self.app.active == "maintenance":
+                    raise ValueError("ออกจากหน้าแข่งหรือดูแลรถก่อนเรียกรถ")
                 self.app.ctx.beep()
                 self.app.ctx.show(self.discovery.info["ssid"], big=False)
                 return {"identified": True}
@@ -153,15 +228,15 @@ class Controller:
             return self.app.step(frame, now, fps)
 
 
-PANELS = [ManualPanel, TrimPanel, LinePanel, Tuning, SignPanel, RacePanel]
+PANELS = [ManualPanel, TrimPanel, LinePanel, Tuning, Teacher, RacePanel, MaintenancePanel]
 
 
 STYLE = """
 <style>
-:root{--bg:#0a1627;--panel:#15273f;--text:#f3f7ff;--muted:#b7c9dd;--line:#304660;--accent:#60eac5;--ok:#60eac5;--bad:#cf394c}
+:root{--bg:#0a1627;--panel:#15273f;--text:#f3f7ff;--muted:#b7c9dd;--line:#304660;--accent:#60eac5;--ok:#60eac5;--bad:#c13246;--control:#c1d3ec;--track:#38516d;--outline:#829ab5}
 header,main{max-width:1240px;padding:20px 4vw}
 header{align-items:center}
-h1{color:#60eac5}
+h1{color:var(--accent)}
 main{padding-top:0;grid-template-columns:minmax(0,1.4fr) minmax(340px,1fr);gap:24px}
 img,section{border-radius:18px;border:1px solid var(--line);box-sizing:border-box}
 section{padding:20px}
@@ -170,21 +245,21 @@ body{font-size:16px}
 h1,h2{overflow-wrap:break-word;min-width:0}
 nav button{min-height:44px}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--text);outline-offset:3px}
-button:disabled{opacity:.55;cursor:not-allowed}
+button:disabled{background:var(--line);color:var(--muted);cursor:not-allowed}
 #pad button[data-key]{font-size:16px}
 @media(hover:hover){button:enabled:hover{filter:brightness(1.12)}}
 @media(prefers-reduced-motion:reduce){button:active{transform:none}}
 
 nav{gap:8px;padding:8px 0;flex-wrap:wrap}
-nav button,button{border-radius:10px;padding:10px 16px}
+nav button,button{border-radius:10px;padding:12px 16px}
 nav button{border-radius:10px}
-button{background:#c1d3ec}
+button{background:var(--control)}
 input{appearance:none}
-input[type=range]{height:8px;background:#38516d;border-radius:8px;margin:12px 0}
+input[type=range]{height:8px;background:var(--track);border-radius:8px;margin:12px 0}
 input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--accent);width:20px;height:20px;border-radius:50%}
-input[type=checkbox]{height:18px;width:18px;border:1px solid #829ab5;border-radius:5px}
-input[type=checkbox]:checked{background:var(--accent);box-shadow:inset 0 0 0 3px #15273f}
-.presets{display:flex;gap:6px}.presets button{flex:1;padding:8px}
+input[type=checkbox]{height:18px;width:18px;border:1px solid var(--outline);border-radius:5px}
+input[type=checkbox]:checked{background:var(--accent);box-shadow:inset 0 0 0 3px var(--panel)}
+.presets{display:flex;gap:8px}.presets button{flex:1;padding:8px}
 #pairing{max-width:480px;margin:10vh auto;padding:28px;border:1px solid var(--line);background:var(--panel);border-radius:20px}
 #pairing:not([hidden])~main,#pairing:not([hidden])~header nav{display:none}
 #pairing p{white-space:pre-line}
@@ -236,6 +311,7 @@ def studio_page(title, panels, device_id, demo=False):
     if demo:
         page = page.replace("<header>", """<header><button onclick="post('/reset-track')">วางรถใหม่</button>""")
     if not demo:
+        page = page.replace('if (offline) { offline = false;', 'if (offline) { document.querySelector("main img").src="/stream"; offline = false;')
         gate = """<div id="pairing"><h1>เชื่อมต่อรถประจำทีม</h1>
         <p id="pairInfo">กดจับคู่ แล้วตรวจเลขบน OLED ของรถ</p>
         <button id="pairButton" class="go">จับคู่ด้วย KEY1</button></div>"""

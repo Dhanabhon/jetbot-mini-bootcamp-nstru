@@ -356,7 +356,7 @@ function Studio() {
           <button className="danger" onClick={() => invoke("confirm_exit").catch(() => setExitError(true))}>ออกจากแอป</button>
         </div>
       </dialog>
-      <footer>JetBot Studio 0.2 สำหรับการทดลองในห้องอบรม</footer>
+      <footer>JetBot Studio 0.3 สำหรับการทดลองในห้องอบรม</footer>
     </>
   );
 }
