@@ -73,7 +73,7 @@ echo "This will replace the active Wi-Fi connection and disable Yahboom phone an
 echo "Stop the robot, lift both wheels, close camera apps and save work."
 read -r -p "Apply, start Studio and REBOOT this robot? [y/N] " answer
 [[ $answer == y || $answer == Y ]] || fail "Cancelled."
-sudo -v
+sudo true
 if [[ $password == new ]]; then
     /usr/bin/python3 -B -m deployment.robot.hotspot "$number"
 else

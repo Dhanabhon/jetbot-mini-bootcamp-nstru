@@ -155,7 +155,7 @@ def main():
     print("Stop the robot, lift the wheels, close controllers and save work.")
     if input("Back up, install and REBOOT {} on success? [y/N] ".format(ssid)).lower() != "y":
         sys.exit("Cancelled.")
-    subprocess.check_call(["sudo", "-v"])
+    subprocess.check_call(["sudo", "true"])
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, signal.default_int_handler)
     replace(Path.cwd(), current, ssid, choice == "2")
