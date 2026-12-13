@@ -64,7 +64,7 @@ def main():
     key = STATE / "identity"
     if not key.exists():
         tmp = STATE / "new"
-        tmp.write_text(str(uuid.uuid4()) + " " + secrets.token_hex(6))
+        tmp.write_text(str(uuid.uuid4()) + " " + "{:08d}".format(secrets.randbelow(100_000_000)))
         tmp.replace(key)
     device, password = key.read_text().split()
     while not (CONFIG / "robot.conf").exists():

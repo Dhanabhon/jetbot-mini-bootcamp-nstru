@@ -20,6 +20,7 @@ def test_hotspot_fallback_and_cleanup(monkeypatch, capsys):
     from deployment.robot import hotspot
     import pytest
 
+    monkeypatch.setattr(hotspot.secrets, 'randbelow', lambda limit: 1234567)
     monkeypatch.setattr(hotspot, 'supported_channels', lambda: {36})
     monkeypatch.setattr('builtins.input', lambda prompt: '')
     calls, profiles = [], []
@@ -37,8 +38,25 @@ def test_hotspot_fallback_and_cleanup(monkeypatch, capsys):
     assert 'band=a\nchannel=36' in profiles[0]
     assert 'band=bg\nchannel=6' in profiles[1]
     password = capsys.readouterr().out.split('Password: ')[1].strip()
-    assert password and password not in str(calls)
+    assert password == '01234567' and password not in str(calls)
     assert all('psk=' + password in data and 'ssid=JETBOT-02' in data for data in profiles)
     with pytest.raises(SystemExit, match='Could not start'):
         hotspot.create(2)
     assert calls[-1][:5] == ['sudo', 'nmcli', 'con', 'delete', 'uuid']
+
+
+def test_firstboot_generates_digits_once(tmp_path, monkeypatch):
+    from deployment.robot import provision
+
+    monkeypatch.setattr(provision, 'STATE', tmp_path)
+    monkeypatch.setattr(provision, 'CONFIG', tmp_path)
+    monkeypatch.setattr(provision.os, 'umask', lambda mask: None)
+    monkeypatch.setattr(provision, 'run', lambda *args: True)
+    monkeypatch.setattr(provision.secrets, 'randbelow', lambda limit: limit - 1)
+    (tmp_path / 'robot.conf').write_text('05')
+    provision.main()
+    key = tmp_path / 'identity'
+    assert key.read_text().split()[1] == '99999999'
+    key.write_text('device abc123def456')
+    provision.main()
+    assert key.read_text() == 'device abc123def456'

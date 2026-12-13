@@ -45,10 +45,10 @@
 
 ### Universal Installer สำหรับรถใหม่ รถ 0.2 และรถ 0.3
 
-คัดลอกไฟล์ `JetBot-Studio-0.3-Robot-Universal-r2.setup.run` ไฟล์เดียวไปที่ Downloads ของรถแต่ละคัน ใช้บัญชี jetson พร้อมสิทธิ์ sudo ใช้ image JetBot Mini ที่มี Python 3, OpenCV, NumPy, ไดรเวอร์หุ่นยนต์ กล้อง OLED และ GPIO พร้อม NetworkManager และ dongle wlan0 ที่รองรับ AP ใช้เลขไม่ซ้ำกัน 01–08 ไม่ต้องใช้อินเทอร์เน็ต
+คัดลอกไฟล์ `JetBot-Studio-0.3-Robot-Universal-r3.setup.run` ไฟล์เดียวไปที่ Downloads ของรถแต่ละคัน ใช้บัญชี jetson พร้อมสิทธิ์ sudo ใช้ image JetBot Mini ที่มี Python 3, OpenCV, NumPy, ไดรเวอร์หุ่นยนต์ กล้อง OLED และ GPIO พร้อม NetworkManager และ dongle wlan0 ที่รองรับ AP ใช้เลขไม่ซ้ำกัน 01–08 ไม่ต้องใช้อินเทอร์เน็ต
 
 ```bash
-bash ~/Downloads/JetBot-Studio-0.3-Robot-Universal-r2.setup.run
+bash ~/Downloads/JetBot-Studio-0.3-Robot-Universal-r3.setup.run
 ```
 
 เพิ่ม `--check` ท้ายคำสั่งเพื่อตรวจอย่างเดียว ใช้เครื่องที่ไว้ใจได้เท่านั้น ก่อนยืนยันให้หยุดรถ ยกล้อ ปิดหน้าควบคุมและบันทึกงาน เพราะระบบจะรีบูตเมื่อสำเร็จ
@@ -65,7 +65,7 @@ bash ~/Downloads/JetBot-Studio-0.3-Robot-Universal-r2.setup.run
 
 **รถที่ติดตั้งครั้งแรก** รันจากหน้าจอรถโดยตรง กรอก 01 หรือ JETBOT-01 (Enter ใช้เลขเดิม) ตรวจเลขให้ตรงสติกเกอร์ กด y เพื่อยืนยันการตั้งชื่อ เปิด Hotspot ปิดบริการโทรศัพท์และจอเดิมของ Yahboom และรีบูตเมื่อ Studio พร้อม
 
-- รถใหม่จะสุ่มรหัส Wi-Fi ให้ จดรหัสประจำทีมก่อนกด Enter ระบบสร้าง nstru-hotspot และติดตั้ง nstru_status เป็นบริการสำรอง ถ้าเปิดช่อง 5 GHz ไม่ได้จะลอง 2.4 GHz
+- รถใหม่จะสุ่มรหัส Wi-Fi แบบตัวเลข 8 หลักให้ (รวมเลข 0 ด้านหน้าถ้ามี) จดรหัสประจำทีมก่อนกด Enter ระบบสร้าง nstru-hotspot และติดตั้ง nstru_status เป็นบริการสำรอง ถ้าเปิดช่อง 5 GHz ไม่ได้จะลอง 2.4 GHz
 - รถที่มี nstru-hotspot แบบ WPA-PSK และ IPv4 shared อยู่แล้วจะใช้รหัสเดิม
 - หลังรีบูตให้ต่อ Wi-Fi JETBOT-NN บน PC และจับคู่ตามข้อ 5
 
@@ -144,4 +144,4 @@ journalctl -u jetbot-studio -n 40 --no-pager
 - macOS สร้าง venv ใน desktop/.demo-env ติดตั้ง pyinstaller, numpy, opencv-python-headless แล้วใช้ `bash package-demo.sh` และ `npm run tauri -- build --bundles app --config src-tauri/tauri.demo.conf.json`
 - สร้าง PKG จากแอปที่เซ็นแล้วด้วย `bash macos-installer.sh "/path/to/JetBot Studio.app" /path/to/output`
 - Windows จากเครื่องที่มี Docker ใช้ `bash cross-windows.sh` แล้ว `bash windows-installer.sh /path/to/output` เพื่อสร้าง Setup.exe และ ZIP
-- Linux จากราก repo ใช้ `python deployment/robot/bundle.py JetBot-Studio-0.3-Robot-Universal-r2.tar.gz` สร้างชุดแยกโดยไม่รวมข้อมูลประจำรถ แล้วใช้ `python deployment/robot/installer.py JetBot-Studio-0.3-Robot-Universal-r2.tar.gz` เพื่อสร้างไฟล์ .setup.run
+- Linux จากราก repo ใช้ `python deployment/robot/bundle.py JetBot-Studio-0.3-Robot-Universal-r3.tar.gz` สร้างชุดแยกโดยไม่รวมข้อมูลประจำรถ แล้วใช้ `python deployment/robot/installer.py JetBot-Studio-0.3-Robot-Universal-r3.tar.gz` เพื่อสร้างไฟล์ .setup.run

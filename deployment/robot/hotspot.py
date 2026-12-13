@@ -18,7 +18,7 @@ def create(number):
     primary = setup.pick_channel(number, supported_channels())
     fallback = setup.pick_channel(number, set(setup.CHANNELS_24GHZ))
     ssid = setup.ssid_for(number)
-    password = secrets.token_hex(6)
+    password = "{:08d}".format(secrets.randbelow(100_000_000))
     print("Wi-Fi: {}   Password: {}".format(ssid, password))
     input("Save this password for the team, then press Enter to continue. ")
     uid = str(uuid.uuid4())
