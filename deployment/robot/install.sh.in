@@ -6,7 +6,6 @@ fail() { echo "$*" >&2; exit 1; }
 [[ $(id -un) == jetson && $HOME == /home/jetson ]] || fail "Run as jetson without sudo."
 target=$HOME/jetbot-studio-0.3
 [[ ! -e $target && ! -L $target ]] || fail "Existing $target left untouched."
-[[ -s $HOME/.jetbot-nstru/robot.conf ]] || fail "Set up the robot number and hotspot with tools/robot_setup.py first."
 if systemctl is-enabled --quiet jetbot-studio.service || systemctl is-active --quiet jetbot-studio.service; then
     fail "Studio already installed. Follow the upgrade guide in desktop/README.md."
 fi
@@ -25,18 +24,7 @@ tar -xzf robot.tar.gz
 cd jetbot-studio-0.3
 /usr/bin/python3 -B - <<'PY'
 from importlib.util import find_spec
-from subprocess import check_output
-from tools.robot_setup import saved_robot_number, ssid_for, iw_ssid, parse_ipv4, HOTSPOT_IP
 from jetbot_studio import PANELS
-
-number = saved_robot_number()
-if not number:
-    raise SystemExit("Invalid robot.conf. Check the robot number.")
-ssid = ssid_for(number)
-wifi = check_output(['iw', 'dev', 'wlan0', 'info']).decode()
-ip = check_output(['ip', '-4', '-o', 'addr', 'show', 'wlan0']).decode()
-if iw_ssid(wifi) != ssid or 'type AP' not in wifi or parse_ipv4(ip) != HOTSPOT_IP:
-    raise SystemExit("Activate the existing {} hotspot on wlan0 ({}) first.".format(ssid, HOTSPOT_IP))
 if not (find_spec('jetbotmini') or find_spec('jetbot')):
     raise SystemExit("Missing JetBot motor driver.")
 for module in ('Adafruit_SSD1306', 'PIL', 'RPi.GPIO'):
@@ -44,21 +32,65 @@ for module in ('Adafruit_SSD1306', 'PIL', 'RPi.GPIO'):
         raise SystemExit("Missing " + module)
 if not (find_spec('torch') and find_spec('torchvision')):
     print("Warning: AI training needs torch and torchvision.")
-print("Hotspot OK", ssid, HOTSPOT_IP)
 PY
-export LC_ALL=C
-profile=$(nmcli -g GENERAL.CONNECTION device show wlan0)
-[[ $profile == nstru-hotspot || $profile == nstru-studio-ap ]] || fail "Expected NSTRU hotspot profile."
-[[ $(nmcli -g connection.autoconnect connection show "$profile") == yes ]] || fail "Enable autoconnect for $profile first."
+profile=nstru-hotspot
+fields=802-11-wireless.mode,802-11-wireless-security.key-mgmt,ipv4.method
+[[ $(nmcli -g "$fields" con show "$profile") == $'ap\nwpa-psk\nshared' ]] ||
+    fail "Prepare the NSTRU hotspot with tools/robot_setup.py first."
+wifi=$(iw dev wlan0 info)
 if [[ ${1:-} == --check ]]; then echo "Preflight passed. No changes."; exit 0; fi
-echo "Stop the robot, lift both wheels and close camera apps and notebooks."
-read -r -p "Install Studio and start it on boot? [y/N] " answer
+current=$(/usr/bin/python3 -B -c 'from tools.robot_setup import saved_robot_number; print(saved_robot_number())')
+default=""
+if [[ $current =~ ^[1-8]$ ]]; then default=JETBOT-0$current; fi
+while true; do
+    read -r -p "Robot name JETBOT-01 to JETBOT-08 [$default]: " name
+    name=${name:-$default}
+    if [[ ${name^^} =~ ^(JETBOT-)?0?([1-8])$ ]]; then number=${BASH_REMATCH[2]}; break; fi
+done
+ssid=JETBOT-0$number
+switch=no
+if [[ $(nmcli -g GENERAL.CONNECTION device show wlan0) != "$profile" ]] ||
+   ! grep -Eq "^[[:space:]]*ssid $ssid$" <<< "$wifi"; then
+    switch=yes
+    [[ -z ${SSH_CONNECTION:-} ]] || fail "Changing Wi-Fi disconnects SSH. Run on the robot's local terminal."
+fi
+echo "Robot and hotspot: $ssid | hostname: jetbot-0$number | existing Wi-Fi password"
+echo "Stop the robot, lift both wheels, close camera apps and save work."
+read -r -p "Apply, start Studio and REBOOT this robot? [y/N] " answer
 [[ $answer == y || $answer == Y ]] || fail "Cancelled."
 sudo -v
+sudo nmcli con modify "$profile" 802-11-wireless.ssid "$ssid" connection.autoconnect yes connection.autoconnect-priority 100
+if [[ $switch == yes ]]; then sudo nmcli con up "$profile" ifname wlan0; fi
+/usr/bin/python3 -B - "$number" <<'PY'
+import sys
+from pathlib import Path
+from subprocess import check_call, check_output, run, DEVNULL
+from tools import robot_setup as setup
+
+number = int(sys.argv[1])
+wifi = check_output(['iw', 'dev', 'wlan0', 'info']).decode()
+ip = check_output(['ip', '-4', '-o', 'addr', 'show', 'wlan0']).decode()
+if setup.iw_ssid(wifi) != setup.ssid_for(number) or 'type AP' not in wifi or setup.parse_ipv4(ip) != setup.HOTSPOT_IP:
+    raise SystemExit("Check hotspot on wlan0. Reboot cancelled.")
+host = setup.hostname_for(number)
+hosts = Path('/etc/hosts').read_text()
+updated = setup.hosts_with_hostname(hosts, host)
+if updated != hosts:
+    run(['sudo', 'tee', '/etc/hosts'], input=updated.encode(), stdout=DEVNULL, check=True)
+if check_output(['hostname']).decode().strip() != host:
+    check_call(['sudo', 'hostnamectl', 'set-hostname', host])
+path = Path(setup.ROBOT_FILE)
+path.parent.mkdir(exist_ok=True)
+tmp = path.with_suffix('.new')
+tmp.write_text(str(number) + '\n')
+tmp.replace(path)
+PY
 mv -Tn "$stage/jetbot-studio-0.3" "$target"
 [[ ! -d $stage/jetbot-studio-0.3 ]] || fail "Destination exists."
 cd "$target"
 bash deployment/robot/service.sh install
-echo "Open JetBot Studio on the team PC, scan and pair."
+systemctl is-enabled --quiet jetbot-studio.service
+echo "Studio ready. Rebooting now. After boot, scan from the team PC."
+sudo systemctl reboot
 exit 0
 #__ARCHIVE__

@@ -45,13 +45,13 @@
 
 ### ติดตั้ง Studio ครั้งแรกบนรถที่ตั้งค่า NSTRU แล้ว
 
-คัดลอกไฟล์ `JetBot-Studio-0.3-Robot.run` ไฟล์เดียวไปที่ Downloads ของรถแต่ละคัน ใช้บัญชี jetson พร้อมสิทธิ์ sudo รถต้องมีไดรเวอร์และ Python เดิม, nstru_status เปิดอัตโนมัติ และเปิด Hotspot บน wlan0 ชื่อ JETBOT-NN ตรงกับเลขประจำรถ ใช้เลขไม่ซ้ำกัน 01–08 ไม่ต้องใช้อินเทอร์เน็ต
+คัดลอกไฟล์ `JetBot-Studio-0.3-Robot.setup.run` ไฟล์เดียวไปที่ Downloads ของรถแต่ละคัน ใช้บัญชี jetson พร้อมสิทธิ์ sudo รถต้องมีไดรเวอร์และ Python เดิม, nstru_status เปิดอัตโนมัติ และมีโปรไฟล์ nstru-hotspot ที่ตั้งรหัสไว้แล้วบน wlan0 ใช้เลขไม่ซ้ำกัน 01–08 ไม่ต้องใช้อินเทอร์เน็ต
 
 ```bash
-bash ~/Downloads/JetBot-Studio-0.3-Robot.run
+bash ~/Downloads/JetBot-Studio-0.3-Robot.setup.run
 ```
 
-ตรวจชื่อ Hotspot แล้วกด y เมื่อพร้อม รอ Studio ready จากนั้นจับคู่ตามข้อ 5 บริการเริ่มทันทีและเปิดเองเมื่อบูต เพิ่ม `--check` ท้ายคำสั่งเพื่อตรวจอย่างเดียว ตัวติดตั้งไม่เปลี่ยน Wi-Fi ไม่ย้ายค่าจูน และไม่ติดตั้งทับ Studio เดิม หากติดตั้งแล้วเริ่มบริการไม่ผ่าน ให้ตรวจกล้องและดู `journalctl -u jetbot-studio -n 50` ก่อนลองคำสั่ง install จากโฟลเดอร์ที่แตกไว้ตามด้านล่าง
+รันจากหน้าจอรถโดยตรง กรอก 01 หรือ JETBOT-01 (Enter ใช้เลขเดิม) ตรวจเลขให้ตรงสติกเกอร์ กด y เพื่อเปลี่ยนชื่อเครื่องและ Hotspot โดยใช้รหัส Wi-Fi เดิม เริ่ม Studio และรีบูตอัตโนมัติเมื่อพร้อม จากนั้นจับคู่ตามข้อ 5 บริการเริ่มทันทีและเปิดเองเมื่อบูต เพิ่ม `--check` ท้ายคำสั่งเพื่อตรวจอย่างเดียว ตัวติดตั้งจะตัด Wi-Fi ที่ใช้อยู่หากต้องเปิด Hotspot หากต้องเปลี่ยนผ่าน SSH โปรแกรมจะหยุดให้รันบนรถแทน ไม่ย้ายค่าจูน และไม่ติดตั้งทับ Studio เดิม หากติดตั้งแล้วเริ่มบริการไม่ผ่าน ให้ตรวจกล้องและดู `journalctl -u jetbot-studio -n 50` ก่อนลองคำสั่ง install จากโฟลเดอร์ที่แตกไว้ตามด้านล่าง
 
 ### อัปเกรดจาก 0.2 หรือติดตั้งด้วยตนเอง
 
@@ -126,4 +126,4 @@ journalctl -u jetbot-studio -n 40 --no-pager
 - macOS สร้าง venv ใน desktop/.demo-env ติดตั้ง pyinstaller, numpy, opencv-python-headless แล้วใช้ `bash package-demo.sh` และ `npm run tauri -- build --bundles app --config src-tauri/tauri.demo.conf.json`
 - สร้าง PKG จากแอปที่เซ็นแล้วด้วย `bash macos-installer.sh "/path/to/JetBot Studio.app" /path/to/output`
 - Windows จากเครื่องที่มี Docker ใช้ `bash cross-windows.sh` แล้ว `bash windows-installer.sh /path/to/output` เพื่อสร้าง Setup.exe และ ZIP
-- Linux จากราก repo ใช้ `python deployment/robot/bundle.py JetBot-Studio-0.3-Robot.tar.gz` สร้างชุดแยกโดยไม่รวมข้อมูลประจำรถ แล้วใช้ `python deployment/robot/installer.py JetBot-Studio-0.3-Robot.tar.gz` เพื่อสร้างไฟล์ .run
+- Linux จากราก repo ใช้ `python deployment/robot/bundle.py JetBot-Studio-0.3-Robot.tar.gz` สร้างชุดแยกโดยไม่รวมข้อมูลประจำรถ แล้วใช้ `python deployment/robot/installer.py JetBot-Studio-0.3-Robot.tar.gz` เพื่อสร้างไฟล์ .setup.run
