@@ -1,5 +1,5 @@
 #!/bin/bash
-# Self-extracting first install for robots prepared by tools/robot_setup.py.
+# Self-extracting first install for robots with a JetBot image.
 set -euo pipefail
 fail() { echo "$*" >&2; exit 1; }
 [[ $# == 0 || ( $# == 1 && $1 == --check ) ]] || fail "Usage: bash $0 [--check]"
@@ -9,10 +9,9 @@ target=$HOME/jetbot-studio-0.3
 if systemctl is-enabled --quiet jetbot-studio.service || systemctl is-active --quiet jetbot-studio.service; then
     fail "Studio already installed. Follow the upgrade guide in desktop/README.md."
 fi
-systemctl is-enabled --quiet nstru_status.service || fail "Expected nstru_status.service enabled."
-listeners=$(ss -H -ltn 'sport = :8080')
-[[ -z $listeners ]] || fail "Port 8080 is in use. Close the other controller."
-command -v curl >/dev/null || fail "Missing curl."
+for command in curl nmcli iw ip ss systemctl sudo hostnamectl; do
+    command -v "$command" >/dev/null || fail "Missing $command."
+done
 unset STUDIO_LAN_IFACE
 stage=$(mktemp -d "$HOME/.studio-install.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -25,6 +24,8 @@ cd jetbot-studio-0.3
 /usr/bin/python3 -B - <<'PY'
 from importlib.util import find_spec
 from jetbot_studio import PANELS
+from deployment.robot import hotspot
+from tools import status_display
 if not (find_spec('jetbotmini') or find_spec('jetbot')):
     raise SystemExit("Missing JetBot motor driver.")
 for module in ('Adafruit_SSD1306', 'PIL', 'RPi.GPIO'):
@@ -34,9 +35,21 @@ if not (find_spec('torch') and find_spec('torchvision')):
     print("Warning: AI training needs torch and torchvision.")
 PY
 profile=nstru-hotspot
-fields=802-11-wireless.mode,802-11-wireless-security.key-mgmt,ipv4.method
-[[ $(nmcli -g "$fields" con show "$profile") == $'ap\nwpa-psk\nshared' ]] ||
-    fail "Prepare the NSTRU hotspot with tools/robot_setup.py first."
+profiles=$(nmcli -g NAME con show)
+password=new
+if grep -Fxq "$profile" <<< "$profiles"; then
+    fields=802-11-wireless.mode,802-11-wireless-security.key-mgmt,ipv4.method
+    [[ $(nmcli -g "$fields" con show "$profile") == $'ap\nwpa-psk\nshared' ]] ||
+        fail "Unexpected nstru-hotspot settings. Existing profile left untouched."
+    password=existing
+else
+    /usr/bin/python3 -B -c 'from deployment.robot.hotspot import supported_channels; supported_channels()'
+fi
+listeners=$(ss -H -ltn 'sport = :8080')
+if [[ -n $listeners ]] && ! systemctl is-active --quiet jetbotmini_start.service; then
+    fail "Port 8080 is in use. Close the other controller."
+fi
+echo "Hotspot: $password Wi-Fi password"
 wifi=$(iw dev wlan0 info)
 if [[ ${1:-} == --check ]]; then echo "Preflight passed. No changes."; exit 0; fi
 current=$(/usr/bin/python3 -B -c 'from tools.robot_setup import saved_robot_number; print(saved_robot_number())')
@@ -49,18 +62,23 @@ while true; do
 done
 ssid=JETBOT-0$number
 switch=no
-if [[ $(nmcli -g GENERAL.CONNECTION device show wlan0) != "$profile" ]] ||
+if [[ $password == new || $(nmcli -g GENERAL.CONNECTION device show wlan0) != "$profile" ]] ||
    ! grep -Eq "^[[:space:]]*ssid $ssid$" <<< "$wifi"; then
     switch=yes
     [[ -z ${SSH_CONNECTION:-} ]] || fail "Changing Wi-Fi disconnects SSH. Run on the robot's local terminal."
 fi
-echo "Robot and hotspot: $ssid | hostname: jetbot-0$number | existing Wi-Fi password"
+echo "Robot and hotspot: $ssid | hostname: jetbot-0$number | $password Wi-Fi password"
+echo "This will replace the active Wi-Fi connection and disable Yahboom phone and OLED services if present."
 echo "Stop the robot, lift both wheels, close camera apps and save work."
 read -r -p "Apply, start Studio and REBOOT this robot? [y/N] " answer
 [[ $answer == y || $answer == Y ]] || fail "Cancelled."
 sudo -v
-sudo nmcli con modify "$profile" 802-11-wireless.ssid "$ssid" connection.autoconnect yes connection.autoconnect-priority 100
-if [[ $switch == yes ]]; then sudo nmcli con up "$profile" ifname wlan0; fi
+if [[ $password == new ]]; then
+    /usr/bin/python3 -B -m deployment.robot.hotspot "$number"
+else
+    sudo nmcli con modify "$profile" 802-11-wireless.ssid "$ssid" connection.autoconnect yes connection.autoconnect-priority 100
+    if [[ $switch == yes ]]; then sudo nmcli con up "$profile" ifname wlan0; fi
+fi
 /usr/bin/python3 -B - "$number" <<'PY'
 import sys
 from pathlib import Path
@@ -72,6 +90,8 @@ wifi = check_output(['iw', 'dev', 'wlan0', 'info']).decode()
 ip = check_output(['ip', '-4', '-o', 'addr', 'show', 'wlan0']).decode()
 if setup.iw_ssid(wifi) != setup.ssid_for(number) or 'type AP' not in wifi or setup.parse_ipv4(ip) != setup.HOTSPOT_IP:
     raise SystemExit("Check hotspot on wlan0. Reboot cancelled.")
+if not setup.step_yahboom_services(setup.Shell(False)):
+    raise SystemExit("Could not stop conflicting Yahboom services.")
 host = setup.hostname_for(number)
 hosts = Path('/etc/hosts').read_text()
 updated = setup.hosts_with_hostname(hosts, host)
@@ -85,9 +105,20 @@ tmp = path.with_suffix('.new')
 tmp.write_text(str(number) + '\n')
 tmp.replace(path)
 PY
+listeners=$(ss -H -ltn 'sport = :8080')
+[[ -z $listeners ]] || fail "Port 8080 is in use. Close the other controller and retry."
 mv -Tn "$stage/jetbot-studio-0.3" "$target"
 [[ ! -d $stage/jetbot-studio-0.3 ]] || fail "Destination exists."
 cd "$target"
+# The existing installer uses nstru_status as a fallback if the camera fails.
+if ! systemctl is-enabled --quiet nstru_status.service; then
+    if [[ $(systemctl show -p LoadState --value nstru_status.service) == not-found ]]; then
+        /usr/bin/python3 -B -c 'from tools.robot_setup import status_unit; print(status_unit("jetson"), end="")' |
+            sudo tee /etc/systemd/system/nstru_status.service >/dev/null
+        sudo systemctl daemon-reload
+    fi
+    sudo systemctl enable nstru_status.service
+fi
 bash deployment/robot/service.sh install
 systemctl is-enabled --quiet jetbot-studio.service
 echo "Studio ready. Rebooting now. After boot, scan from the team PC."
