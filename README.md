@@ -24,7 +24,7 @@ Bootcamp 1 วันสำหรับนักศึกษา มหาวิ�
 
 ## เริ่มต้นใช้งาน
 
-**JetBot Studio สำหรับทีมงาน** ดู[วิธีติดตั้งบนรถแบบออฟไลน์ด้วยแฟลชไดรฟ์](docs/setup/studio-offline.md) หรือ[ดาวน์โหลด PDF พร้อมใบตรวจรับ 8 คัน](docs/assets/jetbot-studio-offline-th.pdf) ใช้พอร์ต `8080` สำหรับ Studio
+**JetBot Studio สำหรับทีมงาน** ดู[คู่มือออฟไลน์ 4 ขั้น ตั้งแต่ติดตั้งบน JetBot และ Windows 11 จนถึงจับคู่และตรวจรับ](docs/setup/studio-offline.md) หรือ[ดาวน์โหลด PDF พร้อมใบตรวจรับ 8 คัน](docs/assets/jetbot-studio-offline-th.pdf) ใช้พอร์ต `8080` สำหรับ Studio
 
 **ใบติดตั้งประจำรถ** [A4 หน้าเดียว](docs/assets/jetbot-studio-offline-one-th.pdf) หรือ [ชุด 7 หน้า สำหรับรถ 01–04 และ 06–08](docs/assets/jetbot-studio-offline-teams-th.pdf)
 
