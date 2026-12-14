@@ -39,7 +39,7 @@ nav_order: 4
 
 ### คัดลอกและตรวจไฟล์บนรถ
 
-เข้า Linux ด้วยบัญชี `jetson` คัดลอกไฟล์ .run และ SHA256SUMS ลงใน **Home → Downloads** เปิด Terminal บนรถด้วย Ctrl + Alt + T แล้วรันทีละบรรทัด
+เข้า Linux ด้วยบัญชี `jetson` คัดลอกไฟล์ .run และ SHA256SUMS ลงใน **Home → Downloads** เปิด LXTerminal บนรถด้วย Ctrl + Alt + T แล้วรันทีละบรรทัด
 
 ```bash
 cd ~/Downloads
@@ -51,7 +51,7 @@ bash JetBot-Studio-0.3-Robot-Universal-r4.setup.run --check
 
 ## 1. ติดตั้งบน JetBot
 
-รันจาก Terminal บนตัวรถ การเปิด Hotspot จะตัด Wi-Fi ที่รถกำลังใช้อยู่ ตัวติดตั้งจะหยุดหากต้องสลับ Wi-Fi ผ่าน SSH ใช้บัญชี jetson รันคำสั่งตามนี้โดยไม่เติม sudo ด้านหน้า
+รันจาก LXTerminal บนตัวรถ การเปิด Hotspot จะตัด Wi-Fi ที่รถกำลังใช้อยู่ ตัวติดตั้งจะหยุดหากต้องสลับ Wi-Fi ผ่าน SSH ใช้บัญชี jetson รันคำสั่งตามนี้โดยไม่เติม sudo ด้านหน้า
 
 ```bash
 cd ~/Downloads
@@ -80,7 +80,7 @@ bash JetBot-Studio-0.3-Robot-Universal-r4.setup.run
 
 ### ตรวจบริการหลังรีบูต
 
-เปิด Terminal บนรถ ตรวจว่าบริการเปิดอัตโนมัติและรับภาพได้
+เปิด LXTerminal บนรถ ตรวจว่าบริการเปิดอัตโนมัติและรับภาพได้
 
 ```bash
 systemctl is-enabled jetbot-studio.service
@@ -146,7 +146,7 @@ Select-String -Path .\SHA256SUMS -SimpleMatch 'Windows-x64-Setup.exe'
 
 ### ถ้าไม่เห็น Wi-Fi ของรถ
 
-บนจอรถรัน `nmcli -t -f NAME,DEVICE con show --active` หากมีโปรไฟล์ `nstru-hotspot` แต่รถต่อ LAN อยู่ ให้เปิด Hotspot ด้วย `sudo nmcli con up nstru-hotspot ifname wlan0` จาก Terminal บนรถ การเชื่อมต่อ LAN ผ่าน Wi-Fi จะหลุด หากไม่มีโปรไฟล์ ให้ตรวจ Dongle และผลติดตั้งก่อน
+บนจอรถรัน `nmcli -t -f NAME,DEVICE con show --active` หากมีโปรไฟล์ `nstru-hotspot` แต่รถต่อ LAN อยู่ ให้เปิด Hotspot ด้วย `sudo nmcli con up nstru-hotspot ifname wlan0` จาก LXTerminal บนรถ การเชื่อมต่อ LAN ผ่าน Wi-Fi จะหลุด หากไม่มีโปรไฟล์ ให้ตรวจ Dongle และผลติดตั้งก่อน
 
 ### ถ้าติดตั้งไม่ผ่าน
 
