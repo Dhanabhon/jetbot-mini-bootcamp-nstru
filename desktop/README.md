@@ -1,19 +1,21 @@
-# JetBot Studio 0.3.0 Beta 2 · Transfer Control
+# JetBot Studio Desktop 0.4.0 Beta 1
+
+[เครื่องมือวิทยากรผ่าน SSH](../docs/setup/studio-instructor.md) เปิดจากหน้าหลักได้แม้ Studio บนรถหยุดทำงาน สำหรับรถ 0.3 ที่เปิด SSH และใช้รหัส Linux ได้ ให้อัปเดต Desktop อย่างเดียว
 
 เริ่มด้วยข้อ 1–3 บน Mac หรือ Windows โดยไม่ต้องเปิดรถ ข้อ 4 เป็นต้นไปใช้รถต้นแบบที่ตั้งค่าตามคู่มือเดิม ยังไม่ควรติดตั้งพร้อมกัน 8 คันจนกว่าจะผ่านทุกข้อ ใช้ชื่อเล่นรถแทนชื่อเด็ก
 
-**รถที่ใช้ 0.3 อยู่แล้ว** ติดตั้งไฟล์ Universal r4 ที่รถตามข้อ 4 เลือก 1 Repair เพื่อเก็บค่าจูนและสิทธิ์เดิม เมื่อรถบูตแล้วให้โหลดหน้าควบคุมใหม่ การอัปเดตเฉพาะ Desktop จะไม่เปลี่ยนหน้าเว็บที่รถให้บริการ
+**เฉพาะเมื่อต้องการซ่อมบริการบนรถ 0.3** ติดตั้งไฟล์ Universal r4 ที่รถตามข้อ 4 เลือก 1 Repair เพื่อเก็บค่าจูนและสิทธิ์เดิม เมื่อรถบูตแล้วให้โหลดหน้าควบคุมใหม่ การอัปเดตเฉพาะ Desktop จะไม่เปลี่ยนหน้าเว็บที่รถให้บริการ
 
 ชี้เมาส์ค้างหรือกด Tab ไปที่ปุ่มและช่องปรับค่าเพื่ออ่านคำแนะนำ กด Esc เพื่อซ่อน
 
 ## 1. ติดตั้งและเปิดแอปแบบออฟไลน์
 
-ดาวน์โหลดจาก [GitHub Releases](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.3.0-beta.2) เลือกไฟล์ใน Assets ตามเครื่อง ปิด Studio รุ่นเดิมก่อนติดตั้ง ตรวจ SHA256SUMS ให้ตรงกับไฟล์ที่ดาวน์โหลดด้วย `Get-FileHash .\ชื่อไฟล์.exe` บน Windows หรือ `shasum -a 256 ชื่อไฟล์.pkg` บน Mac
+ดาวน์โหลดจาก [GitHub Releases](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.4.0-beta.1) เลือกไฟล์ใน Assets ตามเครื่อง ปิด Studio รุ่นเดิมก่อนติดตั้ง ตรวจ SHA256SUMS ให้ตรงกับไฟล์ที่ดาวน์โหลดด้วย `Get-FileHash .\ชื่อไฟล์.exe` บน Windows หรือ `shasum -a 256 ชื่อไฟล์.pkg` บน Mac
 
 - **Windows 11 x64** เปิดไฟล์ลงท้าย `Setup.exe` ในบัญชีที่จะใช้เรียน โปรแกรมติดตั้งใน LocalAppData และสร้างทางลัดบน Desktop กับ Start Menu ถอนผ่าน Installed apps ต้องมี WebView2 Runtime รุ่นทดลองยังไม่มีลายเซ็นผู้เผยแพร่ ให้เจ้าหน้าที่ตรวจนโยบายห้องคอมก่อนใช้งาน
 - **Mac Apple Silicon** เปิดไฟล์ `.pkg` เพื่อติดตั้งใน Applications หรือใช้ `.dmg` แล้วลากแอปไปที่ Applications รุ่นทดลองยังไม่มีใบรับรอง Developer ID และยังไม่ได้ผ่าน Apple notarization
 - **Windows แบบพกพา** แตก ZIP ทั้งโฟลเดอร์ เปิด JetBot-Studio.exe เก็บ WebView2Loader.dll กับโฟลเดอร์ demo-runtime ไว้ข้างตัวโปรแกรม
-- **JetBot** ใช้ชุด Robot.tar.gz เฉพาะบนรถตามข้อ 4
+- **JetBot** ใช้ [Universal r4 จากรุ่น 0.3 Beta 2](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.3.0-beta.2) ตามข้อ 4
 
 - [ ] เปิดแอปแล้วหน้าหลักต้องเต็มจอทันที กดปุ่มสี่เหลี่ยมขวาบนเพื่อกลับเป็นหน้าต่าง กดซ้ำเพื่อเข้าเต็มจอ ทดสอบอีกครั้งในสนามจำลองและจอผู้ชม แต่ละหน้าต่างควรสลับขนาดได้แยกกัน
 - [ ] ปิดจอผู้ชมด้วย **ปิดหน้านี้ ×** แล้วตรวจว่าหน้าขับยังใช้งานได้ กลับหน้าหลัก กดปิดแอปแล้วเลือก **ยกเลิก** แอปต้องยังเปิดอยู่ เมื่อยืนยัน **ออกจากแอป** ทุกหน้าต่างของ Studio ต้องปิด
@@ -164,3 +166,10 @@ journalctl -u jetbot-studio -n 40 --no-pager
 - สร้าง PKG จากแอปที่เซ็นแล้วด้วย `bash macos-installer.sh "/path/to/JetBot Studio.app" /path/to/output`
 - Windows จากเครื่องที่มี Docker ใช้ `bash cross-windows.sh` แล้ว `bash windows-installer.sh /path/to/output` เพื่อสร้าง Setup.exe และ ZIP
 - Linux จากราก repo ใช้ `python deployment/robot/bundle.py JetBot-Studio-0.3-Robot-Universal-r4.tar.gz` สร้างชุดแยกโดยไม่รวมข้อมูลประจำรถ แล้วใช้ `python deployment/robot/installer.py JetBot-Studio-0.3-Robot-Universal-r4.tar.gz` เพื่อสร้างไฟล์ .setup.run
+
+
+## ทดสอบเครื่องมือวิทยากรโดยไม่ใช้รถ
+
+- ใน desktop รัน `npm test` เพื่อทดสอบหน้าจอผ่าน Playwright
+- ใน desktop/src-tauri รัน `cargo test` เพื่อตรวจการเทียบกุญแจ
+- ทดสอบ SSH จริงบน loopback โดยเปิด `uv run --with asyncssh ../tests/ssh_fixture.py` ใน desktop/src-tauri เมื่อเห็น ready ให้เปิดอีกหน้าต่างในโฟลเดอร์เดียวกันแล้วรัน `cargo test loopback -- --ignored` ทดสอบผิดกุญแจ ผิดชื่อรถ รับส่ง PTY และหมดเวลา ปิดตัวจำลองด้วย Ctrl+C เมื่อเสร็จ

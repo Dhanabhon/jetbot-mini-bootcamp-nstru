@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod instructor;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, time::Duration};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -431,6 +432,7 @@ fn install_quit_handler(app: &tauri::AppHandle) {
 
 fn main() {
     tauri::Builder::default()
+        .manage(instructor::Instructor::default())
         .manage(DemoProcess::default())
         .setup(|_app| {
             #[cfg(target_os = "macos")]
@@ -441,6 +443,13 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            instructor::ssh_export,
+            instructor::ssh_probe,
+            instructor::ssh_login,
+            instructor::ssh_read,
+            instructor::ssh_write,
+            instructor::ssh_run,
+            instructor::ssh_close,
             confirm_exit,
             export_csv,
             scan,

@@ -26,4 +26,4 @@ makensis -INPUTCHARSET UTF8 installer.nsi
 7z t *Setup.exe
 '
 cp *Setup.exe "$out/"
-cp portable.zip "$out/JetBot-Studio-0.3-Windows-x64.zip"
+cp portable.zip "$out/JetBot-Studio-0.4-Windows-x64.zip"

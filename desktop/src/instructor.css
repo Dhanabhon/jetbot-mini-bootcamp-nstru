@@ -1,0 +1,131 @@
+/* Hallmark · JetBot Studio · modern-minimal · app component */
+/* Keep the existing workshop palette and use one continuous diagnostic list. */
+:root {
+  --console: ui-monospace, Menlo, Consolas, monospace;
+}
+.instructor {
+  display: block;
+  margin-top: 24px;
+}
+.instructor .bar,
+.instructor .checks > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.instructor .bar {
+  margin: 12px 0;
+}
+.instructor .end {
+  margin-left: auto;
+}
+.instructor .alt {
+  margin-top: 0;
+}
+.instructor button {
+  padding: 8px 12px;
+  min-height: 40px;
+  border-radius: 9px;
+  font-size: 15px;
+  gap: 8px;
+}
+.instructor form {
+  margin: 28px auto;
+  max-width: 620px;
+}
+.instructor form p {
+  margin: 12px 0;
+}
+.instructor form label {
+  display: block;
+  margin-top: 16px;
+}
+.instructor form code,
+.instructor pre {
+  display: block;
+  padding: 12px;
+  background: var(--surface);
+  font: 14px/1.6 var(--console);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  border-radius: 8px;
+}
+.instructor form code {
+  color: var(--accent);
+}
+.instructor .teams,
+.instructor .checks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.instructor .checks {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  margin: 12px 0;
+}
+.instructor .checks > div {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--rule);
+  padding: 4px 0;
+}
+.instructor .checks button {
+  background: var(--clear);
+  border-color: var(--clear);
+}
+.instructor .checks button:first-child {
+  text-align: left;
+  justify-content: flex-start;
+  white-space: normal;
+  flex: 1;
+  min-width: 0;
+}
+.instructor .checks button:disabled {
+  color: var(--secondary);
+}
+.instructor .checks button:active:not(:disabled),
+.instructor .checks button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.instructor .review,
+.instructor [role="alert"] {
+  color: var(--warning);
+}
+.instructor .checks .pass {
+  white-space: normal;
+  max-width: 50%;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+.instructor nav {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 12px;
+}
+.instructor .shell {
+  height: max(270px, calc(100dvh - 330px));
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.instructor .shell:focus-within {
+  border-color: var(--focus);
+}
+.instructor input[type="search"] {
+  flex: 1;
+  min-width: 155px;
+  margin: 0;
+}
+.instructor pre {
+  overflow: auto;
+  max-height: 34vh;
+}
+.instructor [role="status"] {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 940px) {
+  .instructor .checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

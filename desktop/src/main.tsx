@@ -1,5 +1,5 @@
 import "./tooltip.js";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -13,9 +13,12 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Minus, Square, X, Trophy } from "lucide-react";
+
+import { LockKeyhole, Minus, Square, X, Trophy } from "lucide-react";
 import { Scores } from "./Scores";
 import "./style.css";
+
+const Instructor = lazy(() => import("./Instructor"));
 
 type Robot = {
   deviceId: string;
@@ -47,6 +50,7 @@ function Studio() {
   );
   const [nickname, setNickname] = useState(profile?.nickname || "");
   const [color, setColor] = useState(profile?.color || "var(--team-1)");
+  const [instructor, openInstructor] = useState(false);
   const [score, setScore] = useState(false);
   const [forget, setForget] = useState(false);
   const [auto, setAuto] = useState(profile?.auto ?? false);
@@ -151,7 +155,11 @@ function Studio() {
           </button>
         </div>
       </header>
-      {score ? (
+      {instructor ? (
+        <Suspense fallback={<div role="status">กำลังเปิดเครื่องมือ…</div>}>
+          <Instructor initial={selected} back={() => openInstructor(false)} />
+        </Suspense>
+      ) : score ? (
         <Scores back={() => setScore(false)} />
       ) : (
         <main>
@@ -225,6 +233,9 @@ function Studio() {
               onClick={() => setScore(true)}
             >
               <Trophy /> บันทึกคะแนน 8 ทีม
+            </button>
+            <button className="alt" disabled={busy} data-tip="ตรวจระบบและเปิด Terminal ด้วย SSH ของวิทยากร" onClick={() => openInstructor(true)}>
+              <LockKeyhole /> เครื่องมือวิทยากร
             </button>
             <div className="list">
               {!profile &&
@@ -357,7 +368,7 @@ function Studio() {
           <button data-tip="ปิดโปรแกรมและหน้าต่างของ Studio" className="danger" onClick={() => invoke("confirm_exit").catch(() => setExitError(true))}>ออกจากแอป</button>
         </div>
       </dialog>
-      <footer>JetBot Studio 0.3 สำหรับการทดลองในห้องอบรม</footer>
+      <footer>JetBot Studio 0.4 สำหรับการทดลองในห้องอบรม</footer>
     </>
   );
 }
