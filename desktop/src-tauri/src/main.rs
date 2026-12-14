@@ -157,7 +157,10 @@ fn show_panel(
         .inner_size(1100., 770.)
         .min_inner_size(740., 560.)
         .center()
-        .initialization_script(include_str!("chrome.js"))
+        .initialization_script(include_str!("chrome.js").replace(
+            "__DESKTOP_VERSION__",
+            &app.package_info().version.to_string(),
+        ))
         .on_navigation(move |u| {
             if u.origin().ascii_serialization() != base {
                 return false;

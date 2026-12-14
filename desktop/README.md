@@ -1,4 +1,4 @@
-# JetBot Studio Desktop 0.4.0 Beta 1
+# JetBot Studio Desktop 0.4.0 Beta 2
 
 [เครื่องมือวิทยากรผ่าน SSH](../docs/setup/studio-instructor.md) เปิดจากหน้าหลักได้แม้ Studio บนรถหยุดทำงาน สำหรับรถ 0.3 ที่เปิด SSH และใช้รหัส Linux ได้ ให้อัปเดต Desktop อย่างเดียว
 
@@ -10,9 +10,9 @@
 
 ## 1. ติดตั้งและเปิดแอปแบบออฟไลน์
 
-ดาวน์โหลดจาก [GitHub Releases](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.4.0-beta.1) เลือกไฟล์ใน Assets ตามเครื่อง ปิด Studio รุ่นเดิมก่อนติดตั้ง ตรวจ SHA256SUMS ให้ตรงกับไฟล์ที่ดาวน์โหลดด้วย `Get-FileHash .\ชื่อไฟล์.exe` บน Windows หรือ `shasum -a 256 ชื่อไฟล์.pkg` บน Mac
+ดาวน์โหลดจาก [GitHub Releases](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.4.0-beta.2) เลือกไฟล์ใน Assets ตามเครื่อง ปิด Studio รุ่นเดิมก่อนติดตั้ง ตรวจ SHA256SUMS ให้ตรงกับไฟล์ที่ดาวน์โหลดด้วย `Get-FileHash .\ชื่อไฟล์.exe` บน Windows หรือ `shasum -a 256 ชื่อไฟล์.pkg` บน Mac
 
-- **Windows 11 x64** เปิดไฟล์ลงท้าย `Setup.exe` ในบัญชีที่จะใช้เรียน โปรแกรมติดตั้งใน LocalAppData และสร้างทางลัดบน Desktop กับ Start Menu ถอนผ่าน Installed apps ต้องมี WebView2 Runtime รุ่นทดลองยังไม่มีลายเซ็นผู้เผยแพร่ ให้เจ้าหน้าที่ตรวจนโยบายห้องคอมก่อนใช้งาน
+- **Windows 11 x64** ปิด JetBot Studio ทุกหน้าต่างก่อนอัปเดต ลงทับรุ่น 0.3 หรือ 0.4 Beta 1 ได้ในบัญชีเดิมโดยไม่ต้องถอน เปิดแอปแล้วตรวจเลขรุ่นถัดจากชื่อ JetBot Studio ที่แถบด้านบน สำหรับติดตั้งครั้งแรกให้เปิดไฟล์ลงท้าย `Setup.exe` ในบัญชีที่จะใช้เรียน โปรแกรมติดตั้งใน LocalAppData และสร้างทางลัดบน Desktop กับ Start Menu ถอนผ่าน Installed apps ต้องมี WebView2 Runtime รุ่นทดลองยังไม่มีลายเซ็นผู้เผยแพร่ ให้เจ้าหน้าที่ตรวจนโยบายห้องคอมก่อนใช้งาน
 - **Mac Apple Silicon** เปิดไฟล์ `.pkg` เพื่อติดตั้งใน Applications หรือใช้ `.dmg` แล้วลากแอปไปที่ Applications รุ่นทดลองยังไม่มีใบรับรอง Developer ID และยังไม่ได้ผ่าน Apple notarization
 - **Windows แบบพกพา** แตก ZIP ทั้งโฟลเดอร์ เปิด JetBot-Studio.exe เก็บ WebView2Loader.dll กับโฟลเดอร์ demo-runtime ไว้ข้างตัวโปรแกรม
 - **JetBot** ใช้ [Universal r4 จากรุ่น 0.3 Beta 2](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.3.0-beta.2) ตามข้อ 4

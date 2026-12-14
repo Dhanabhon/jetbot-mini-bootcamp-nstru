@@ -1,5 +1,17 @@
 import { expect, test } from "@playwright/test";
 
+import config from "../src-tauri/tauri.conf.json" with { type: "json" };
+
+test("desktop version remains visible at minimum window size", async ({ page }) => {
+  await page.goto("/");
+  for (const width of [1040, 740, 390]) {
+    await page.setViewportSize({ width, height: 710 });
+    await expect(page.locator("header small")).toHaveText("v" + config.version);
+    await expect(page.locator("header small")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel("ปิด", { exact: true })).toBeInViewport();
+  }
+});
+
 test("fullscreen toggle preserves an unfinished score and exit confirmation", async ({ page }) => {
   await page.addInitScript(() => {
     let fullscreen = true;

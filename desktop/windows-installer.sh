@@ -8,6 +8,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 python3 windows_bundle.py "$stage/portable"
 cp installer.nsi src-tauri/icons/icon.ico "$stage/"
+version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
 cd "$stage"
 unzip -q portable.zip
 python3 - <<'PY'
@@ -19,10 +20,10 @@ with open("remove-files.nsh", "w", encoding="utf-8-sig") as script:
         command = "RMDir" if path.is_dir() else "Delete"
         print(f'{command} "$INSTDIR\\{name}"', file=script)
 PY
-docker run --rm -v "$stage:/build" -w /build rust:1.96-bookworm bash -ec '
+docker run --rm -v "$stage:/build" -w /build -e STUDIO_VERSION="$version" rust:1.96-bookworm bash -ec '
 apt-get update -qq
 apt-get install -yqq --no-install-recommends nsis p7zip-full
-makensis -INPUTCHARSET UTF8 installer.nsi
+makensis -INPUTCHARSET UTF8 -DSTUDIO_VERSION="$STUDIO_VERSION" installer.nsi
 7z t *Setup.exe
 '
 cp *Setup.exe "$out/"

@@ -15,6 +15,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { LockKeyhole, Minus, Square, X, Trophy } from "lucide-react";
+import { version } from "../src-tauri/tauri.conf.json";
 import { Scores } from "./Scores";
 import "./style.css";
 
@@ -138,7 +139,10 @@ function Studio() {
         }}
       >
         <Bot size={29} />
-        <strong>JetBot Studio</strong>
+        <div className="studio-name">
+          <strong>JetBot Studio</strong>
+          <small data-tip="เวอร์ชันของแอป Desktop">v{version}</small>
+        </div>
         <span>NSTRU Mini Bootcamp</span>
         <div className="window">
           <button aria-label="ย่อ" data-tip="ย่อหน้าต่าง" onClick={() => getCurrentWindow().minimize()}>
@@ -368,7 +372,7 @@ function Studio() {
           <button data-tip="ปิดโปรแกรมและหน้าต่างของ Studio" className="danger" onClick={() => invoke("confirm_exit").catch(() => setExitError(true))}>ออกจากแอป</button>
         </div>
       </dialog>
-      <footer>JetBot Studio 0.4 สำหรับการทดลองในห้องอบรม</footer>
+      <footer>JetBot Studio สำหรับการทดลองในห้องอบรม</footer>
     </>
   );
 }

@@ -64,6 +64,22 @@ header {
   font-size: 22px;
   user-select: none;
 }
+.studio-name {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  white-space: nowrap;
+}
+.studio-name small {
+  color: var(--accent);
+  font-size: 14px;
+}
+@media (max-width: 540px) {
+  .studio-name {
+    flex-direction: column;
+    gap: 0;
+  }
+}
 header > svg,
 .radar,
 .chosen svg {

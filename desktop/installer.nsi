@@ -30,7 +30,7 @@ Section
   CreateShortcut "$DESKTOP\JetBot Studio.lnk" "$INSTDIR\JetBot-Studio.exe"
   CreateShortcut "$SMPROGRAMS\JetBot Studio.lnk" "$INSTDIR\JetBot-Studio.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.4.0-beta.1"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${STUDIO_VERSION}"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\JetBot-Studio.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1

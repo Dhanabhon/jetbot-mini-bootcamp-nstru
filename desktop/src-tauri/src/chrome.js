@@ -3,7 +3,7 @@ window.addEventListener("DOMContentLoaded", () => {
   bar.style.cssText =
     "display:flex;gap:10px;align-items:center;background:#091425;color:#8aeed8;padding:9px 20px;position:sticky;top:0;z-index:999;font:600 14px system-ui;user-select:none";
   bar.innerHTML =
-    '<span style="flex:1;padding:6px;cursor:move">JetBot Studio</span><button aria-label="สลับโหมดเต็มจอ">⛶</button><button>ปิดหน้านี้ ×</button>';
+    '<span style="flex:1;padding:6px;cursor:move">JetBot Studio　v__DESKTOP_VERSION__</span><button aria-label="สลับโหมดเต็มจอ">⛶</button><button>ปิดหน้านี้ ×</button>';
   bar.querySelector("span").onmousedown = () => location.assign("/_drag");
   const buttons = bar.querySelectorAll("button");
   for (const b of buttons)
