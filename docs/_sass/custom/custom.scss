@@ -409,3 +409,16 @@ html[data-os="mac"] [data-os="windows"] {
       text-decoration-color 150ms ease;
   }
 }
+
+.studio-alert {
+  background: #fff0ee;
+  color: #a31720;
+  font-weight: 700;
+}
+
+p:has(.studio-password) + div.highlighter-rouge pre,
+p:has(.studio-password) + pre {
+  background: #fff0ee;
+  border-left: 4px solid #c0252e;
+  color: #91141c;
+}
