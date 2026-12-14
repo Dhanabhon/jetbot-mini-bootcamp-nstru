@@ -8,6 +8,8 @@ nav_order: 4
 
 **สำหรับทีมงาน NSTRU · JetBot Mini · Studio 0.3.0 Beta 2 · Universal Installer r4**
 
+**ใบติดตั้งทีละคัน** เลือก[แบบ A4 หน้าเดียวสำหรับกรอกเลขรถเอง](../assets/jetbot-studio-offline-one-th.pdf) หรือ[ชุดพร้อมพิมพ์ 7 คัน สำหรับรถ 01–04 และ 06–08](../assets/jetbot-studio-offline-teams-th.pdf) พิมพ์ด้านเดียวแล้ววางประจำรถแต่ละคัน
+
 [ดาวน์โหลดคู่มือ PDF สำหรับพิมพ์หรือเก็บในแฟลชไดรฟ์](../assets/jetbot-studio-offline-th.pdf)
 
 ## 1. เตรียมแฟลชไดรฟ์ครั้งเดียว
