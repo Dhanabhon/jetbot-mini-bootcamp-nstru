@@ -34,7 +34,8 @@ class Marker:
 
 class RunReview:
     """No disk writes, no images in ping/live, no unbounded frame queues."""
-    labels = {"READ": "ยืนยันป้าย", "CROSS": "ถึงจุดเขียว", "TURN_LEFT": "เริ่มเลี้ยวซ้าย",
+    labels = {"THINK": "หยุดตัดสินใจ", "ALIGN": "จัดแนว", "SEARCH": "ค้นหาเส้น", "STALL": "ตรวจล้อ",
+              "READ": "ยืนยันป้าย", "CROSS": "ถึงจุดเขียว", "TURN_LEFT": "เริ่มเลี้ยวซ้าย",
               "TURN_RIGHT": "เริ่มเลี้ยวขวา", "EXIT": "จับเส้นใหม่", "LOST": "เส้นหาย",
               "DONE": "จอดแล้ว", "FAILED": "หยุดตรวจทาง", "SEEN": "เริ่มเห็นป้าย",
               "STOP_WAIT": "หยุดรอ", "SIGN": "อ่านป้ายสำเร็จ", "PAUSE": "พักรถ"}
@@ -70,15 +71,22 @@ class RunReview:
             events.insert(0, (t, "SEEN", m["sign"]))
             self.last_seen = t
         self.last_sign = m["sign"] or ("candidate" if m["candidate"] else None)
-        if previous.mode in ("TURN_LEFT", "TURN_RIGHT") and mode == "FOLLOW":
+        if previous.mode in ("TURN_LEFT", "TURN_RIGHT", "ALIGN") and mode == "FOLLOW":
             events.append((t, "EXIT", None))
         for _, event, text in events:
             if event == "EXPIRED":
                 self.tip("ป้ายหมดอายุก่อนถึงแยก ตรวจตำแหน่งจุดเขียวและเวลาจำป้าย")
             if event == "LOST":
                 self.tip("เส้นหาย ลองลดความเร็วและตรวจกรอบภาพในหน้ามองเส้น")
+            if event == "STALL":
+                self.tip("ตรวจแรงออกตัวและทดสอบล้อ หากพื้นเรียบมาก ภาพอาจคล้ายเดิมแม้รถขยับ")
             if event == "FAILED":
-                self.tip({"TURN LOST": "หาเส้นใหม่ไม่เจอ ลองลดความเร็วหมุนและตรวจเวลาเข้าจุดตัด",
+                self.tip({"SIGN CONFLICT": "ตรวจว่าเห็นป้ายหลายอันพร้อมกันหรือไม่",
+                          "SIGN TIME": "ตรวจจุดเขียวและระยะห่างจากป้าย",
+                          "SEARCH LOST": "วางรถกลับบนเส้นและลดความเร็วทางโค้ง",
+                          "ALIGN LOST": "ตรวจแนวหลังเลี้ยวและความเร็วหมุน",
+                          "CHECK ROAD": "ตรวจเส้นที่ทางแยก",
+                          "TURN LOST": "หาเส้นใหม่ไม่เจอ ลองลดความเร็วหมุนและตรวจเวลาเข้าจุดตัด",
                           "CHECK P": "เห็นเส้น T แต่ยังไม่เข้าจอด ทดสอบป้าย P และจุดเขียวสุดท้ายอีกครั้ง"
                           }.get(text, "ตรวจเส้นทางเข้าจอดและลดเวลาขยับต่อหลังเห็นเส้น T"))
             if event == "CROSS" and not panel.run_state.pending and t-self.last_seen < 1.5:
@@ -122,7 +130,16 @@ def readiness(panel):
         check("อ่านป้าย", "อ่านภาพไม่ได้ ตรวจโมเดล", "bad")
     else:
         check("อ่านป้าย", m.get("reader", "classic").upper() + (" #{}".format(m["slot"]) if m.get("slot") else ""))
-    if panel.practice != "sign":
+    if panel.practice == "route" and panel.ctx.clock() >= panel.driving.route_until:
+        check("เส้นทาง", "ยืนยันเส้นทางก่อนเริ่ม", "bad")
+    if panel.practice == "calibrate":
+        if panel.driving.power/100. > ctx.pid["max_speed"]:
+            check("ทดสอบล้อ", "ลดกำลังให้ไม่เกิน PID", "bad")
+        if panel.watch_only:
+            check("ทดสอบล้อ", "ปิดดูอย่างเดียว", "bad")
+    elif panel.driving.profile == "demo" and max(panel.driving.values.values(), default=0) > round(ctx.pid["max_speed"]*100):
+        check("ตั้งล้อ", "กำลังขั้นต่ำสูงกว่าเพดาน PID", "bad")
+    if panel.practice not in ("sign", "calibrate"):
         lost = m.get("shape", "lost") == "lost"
         check("เส้น", "วางรถบนเส้น" if lost else "มองเห็น", "warn" if lost else "ok")
     check("ตั้งล้อ", "{:.2f} / {:.2f}".format(ctx.trim.left_gain, ctx.trim.right_gain))

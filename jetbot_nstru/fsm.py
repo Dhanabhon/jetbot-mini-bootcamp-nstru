@@ -13,6 +13,9 @@ from typing import NamedTuple, Optional, Tuple
 
 from .signs import LEFT, PARKING, RIGHT, STOP, STRAIGHT
 
+THINK = "THINK"
+ALIGN = "ALIGN"
+SEARCH = "SEARCH"
 FOLLOW = "FOLLOW"
 CROSS = "CROSS"
 TURN_LEFT = "TURN_LEFT"
@@ -45,6 +48,10 @@ class MissionConfig(NamedTuple):
     green_margin: float = .15
     sign_speed: float = .23
     approach_speed: float = .20
+    think: float = 0.
+    align: bool = False
+    demo: bool = False
+    search: bool = False
 
 
 class Observation(NamedTuple):
@@ -69,6 +76,10 @@ class MissionState(NamedTuple):
     count: int = 0
     locked: bool = False
     tees: int = 0
+    side: int = 0
+    side_at: float = 0.
+    remembered: float = 0.
+    centred_at: Optional[float] = None
 
 
 class Command(NamedTuple):
@@ -114,21 +125,55 @@ def _follow(state, obs, now, cfg):
             return state._replace(count=n), _track(obs, cfg)
         state = state._replace(locked=False, count=0, ignore_until=now)
     if state.pending and now >= state.pending_until:
+        if cfg.demo:
+            return _enter(state, FAILED, now), Command("stop", display="SIGN TIME")
         state = state._replace(pending=None)
+    if obs.line_found and obs.shape in ("lane", "curve"):
+        side = (1 if obs.error > 0 else -1) if abs(obs.error) >= .12 else 0
+        state = state._replace(side=side, side_at=now)
+    if (cfg.demo and cfg.search and not obs.line_found and state.side and
+            now-state.side_at < .3 and obs.green_bottom is None and not state.pending):
+        return _enter(state, SEARCH, now, count=0), Command("stop")
     changed = obs.sign is not None and state.pending != obs.sign
+    if changed and state.pending and cfg.demo:
+        return _enter(state, FAILED, now), Command("stop", display="SIGN CONFLICT")
     if obs.sign:
-        state = state._replace(pending=obs.sign, pending_until=now + cfg.sign_timeout)
+        first = now if changed else state.remembered
+        until = now + cfg.sign_timeout
+        if cfg.demo:
+            until = min(until, first + 10.)
+        state = state._replace(pending=obs.sign, pending_until=until, remembered=first)
     if obs.marker_ready and obs.line_found and obs.green_bottom is not None and obs.green_bottom >= cfg.green_trigger:
-        action = state.pending or STRAIGHT
-        if action == STOP:
-            return _enter(state, STOP_WAIT, now), Command("stop", display=STOP, beep=changed)
-        after = action if action in (LEFT, RIGHT, PARKING) else None
-        return (_enter(state, CROSS, now, after_cross=after),
-                Command("drive", cfg.cross_speed, cfg.cross_speed, action if changed else None, changed))
+        if cfg.think:
+            return _enter(state, THINK, now), Command("stop", display=state.pending or STRAIGHT, beep=changed)
+        return _junction(state, now, cfg, changed)
     cmd = _track(obs, cfg)
     if changed:
         cmd = cmd._replace(display=obs.sign, beep=True)
     return state, cmd
+
+
+def _junction(state, now, cfg, changed):
+    action = state.pending or STRAIGHT
+    if action == STOP:
+        return _enter(state, STOP_WAIT, now), Command("stop", display=STOP, beep=changed)
+    after = action if action in (LEFT, RIGHT, PARKING) else None
+    return (_enter(state, CROSS, now, after_cross=after),
+            Command("drive", cfg.cross_speed, cfg.cross_speed, action if changed else None, changed))
+
+
+def _align(state, obs, now, cfg):
+    # Pivot gently around the axle. Never drive forward to search for an exit.
+    if (now-state.entered_at >= 1.4 or not obs.line_found or obs.heading is None
+            or obs.shape not in ("lane", "curve") or obs.green_bottom is not None):
+        return _enter(state, FAILED, now), Command("stop", display="ALIGN LOST")
+    error = obs.error + .45 * obs.heading
+    if abs(error) <= .13 and abs(obs.heading) <= .12:
+        if state.count + 1 >= cfg.turn_confirm:
+            return _finish_action(state, now, cfg), Command("follow")
+        return state._replace(count=state.count+1), Command("stop")
+    power = min(.18, cfg.turn_speed) * (1 if error > 0 else -1)
+    return state._replace(count=0), Command("drive", power, -power)
 
 
 def _turn(state, obs, now, cfg):
@@ -141,6 +186,8 @@ def _turn(state, obs, now, cfg):
                and obs.heading is not None and abs(obs.heading) <= .14
                and abs(obs.error) < cfg.turn_done_error)
     count = state.count + 1 if aligned else 0
+    if aligned and cfg.align:
+        return _enter(state, ALIGN, now, count=0), Command("stop")
     if count >= cfg.turn_confirm:
         return _finish_action(state, now, cfg), Command("follow")
     state = state._replace(departed=departed, count=count)
@@ -154,6 +201,31 @@ def step(state: MissionState, obs: Observation, now: float,
          cfg: MissionConfig = MissionConfig()) -> Tuple[MissionState, Command]:
     if state.mode == FOLLOW:
         return _follow(state, obs, now, cfg)
+
+    if state.mode == THINK:
+        if not obs.line_found or obs.shape == "T":
+            return _enter(state, FAILED, now), Command("stop", display="CHECK ROAD")
+        if cfg.demo and obs.sign and state.pending and obs.sign != state.pending:
+            return _enter(state, FAILED, now), Command("stop", display="SIGN CONFLICT")
+        if obs.sign and not state.pending:
+            state = state._replace(pending=obs.sign)
+        if now-state.entered_at < cfg.think:
+            return state, Command("stop")
+        return _junction(state, now, cfg, False)
+
+    if state.mode == SEARCH:
+        elapsed = now-state.entered_at
+        if elapsed >= .75 or obs.green_bottom is not None or obs.shape in ("T", "cross", "wide"):
+            return _enter(state, FAILED, now), Command("stop", display="SEARCH LOST")
+        if obs.line_found:
+            return _enter(state, ALIGN, now, count=0), Command("stop")
+        if elapsed < .25:
+            return state, Command("stop")
+        power = state.side * min(cfg.turn_speed, .18)
+        return state, Command("drive", power, -power)
+
+    if state.mode == ALIGN:
+        return _align(state, obs, now, cfg)
 
     if state.mode == STOP_WAIT:
         if now - state.entered_at < cfg.stop_time:
@@ -184,6 +256,13 @@ def step(state: MissionState, obs: Observation, now: float,
                and obs.green_bottom is None and obs.width_ratio >= cfg.park_width)
         count = state.count + 1 if tee else 0
         state = state._replace(count=count, departed=left_cross)
+        if obs.shape in ("lane", "curve"):
+            centred = (obs.line_found and obs.green_bottom is None and obs.heading is not None
+                       and abs(obs.heading) <= .14 and abs(obs.error) <= .20)
+            state = state._replace(centred_at=now if centred else None)
+        if cfg.align and tee and state.count == 1 and (
+                state.centred_at is None or now - state.centred_at > 1.0):
+            return _enter(state, FAILED, now), Command("stop", display="PARK ANGLE")
         if count >= cfg.park_confirm:
             if cfg.park_offset > 0:
                 return _enter(state, PARK_OFFSET, now), Command("drive", cfg.park_speed, cfg.park_speed)

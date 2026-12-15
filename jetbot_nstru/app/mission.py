@@ -11,7 +11,8 @@ import time
 from .. import fsm
 from ..fsm import DONE, FOLLOW, PARK_APPROACH, STOP_WAIT, MissionConfig, MissionState, Observation
 from ..line import detect_line, track_shape, lane_heading
-from . import race_ui
+from . import race_ui, driving_ui
+from .driving import Driving, PROFILES
 from .race_support import Marker, RunReview, readiness
 from ..params import REPO_ROOT
 from ..pid import PID, battery_scale, mix_motors, speed_for_error
@@ -116,6 +117,8 @@ def _clamp(key, value):
 
 class MissionPanel(Panel):
     practices = PRACTICE
+    simulator = False
+    studio = False
     name = "mission"
     title = "6–7 ภารกิจ"
     time_limit = TIME_LIMIT  # None: no limit (the race panel)
@@ -139,6 +142,7 @@ class MissionPanel(Panel):
 <option value="right">ฝึกเลี้ยวขวา</option><option value="sign">ฝึกอ่านป้าย อยู่กับที่</option>
 <option value="park">ฝึกจอดที่เส้น T</option></select></label>
 <p id="mission_task" class="hint"></p>
+""" + driving_ui.CONTROLS + """
 """ + race_ui.CHECKS + """
 <div class="row2"><button class="go" id="mission_start">Start</button><button class="halt" id="mission_stop">Stop (Space)</button></div>
 <p class="big" id="mission_time" aria-label="เวลาที่วิ่ง">0.0 s</p>
@@ -171,9 +175,9 @@ class MissionPanel(Panel):
 <p class="hint">trim, เส้น และ PID ใช้ค่าจากแท็บ 2–4 (หรือ my_params.json) · บันทึกรอบเต็มที่สั่งมอเตอร์ใน race_log.csv และ race_events.csv</p>
 <button class="save" id="mission_save">บันทึก (แรงดันแบตตอนนี้เป็นค่าอ้างอิง)</button>
 """
-    script = race_ui.SCRIPT + "const raceRanges=" + json.dumps(list(LIMITS)) + """;
-const raceLabels={LEFT:"ซ้าย", RIGHT:"ขวา", STOP:"หยุด", PARKING:"จอด", STRAIGHT:"ตรง", FOLLOW:"ตามเส้น", CROSS:"ข้ามแยก", TURN_LEFT:"หมุนซ้าย", TURN_RIGHT:"หมุนขวา", PARK_APPROACH:"หาเส้น T", PARK_OFFSET:"ขยับเข้าจอด", DONE:"จอดแล้ว", FAILED:"หาเส้นไม่พบ", STOP_WAIT:"หยุดรอ"};
-const raceTasks={nstru:"สนามซ้อม NSTRU มีป้ายซ้าย ขวา และ P จุดเขียวที่ไม่มีป้ายให้ตรงไป",full:"อ่านป้ายก่อนถึงจุดเขียว ถ้าไม่มีป้ายให้ตรงไป",line:"วางบนทางตรงที่มีระยะเหลือพอ",cross:"เริ่มก่อนจุดเขียว หยุดเมื่อข้ามแยก",left:"เริ่มก่อนจุดเขียว ฝึกซ้ายโดยไม่ต้องมีป้าย",right:"เริ่มก่อนจุดเขียว ฝึกขวาโดยไม่ต้องมีป้าย",sign:"ยกป้ายให้กล้องดู มอเตอร์จะไม่หมุน",park:"วางรถบนเส้นหลังจุดเขียวสุดท้าย หันหน้าเข้าเส้น T"};
+    script = driving_ui.SCRIPT + race_ui.SCRIPT + "const raceRanges=" + json.dumps(list(LIMITS)) + """;
+const raceLabels={THINK:"หยุดตัดสินใจ",SEARCH:"ค้นหาเส้น",ALIGN:"จัดแนวรถ",LEFT:"ซ้าย", RIGHT:"ขวา", STOP:"หยุด", PARKING:"จอด", STRAIGHT:"ตรง", FOLLOW:"ตามเส้น", CROSS:"ข้ามแยก", TURN_LEFT:"หมุนซ้าย", TURN_RIGHT:"หมุนขวา", PARK_APPROACH:"หาเส้น T", PARK_OFFSET:"ขยับเข้าจอด", DONE:"จอดแล้ว", FAILED:"หาเส้นไม่พบ", STOP_WAIT:"หยุดรอ"};
+const raceTasks={route:"เส้นทางกำหนดโดยวิทยากร",calibrate:"ทดสอบล้อทีละขั้น",nstru:"สนามซ้อม NSTRU มีป้ายซ้าย ขวา และ P จุดเขียวที่ไม่มีป้ายให้ตรงไป",full:"อ่านป้ายก่อนถึงจุดเขียว ถ้าไม่มีป้ายให้ตรงไป",line:"วางบนทางตรงที่มีระยะเหลือพอ",cross:"เริ่มก่อนจุดเขียว หยุดเมื่อข้ามแยก",left:"เริ่มก่อนจุดเขียว ฝึกซ้ายโดยไม่ต้องมีป้าย",right:"เริ่มก่อนจุดเขียว ฝึกขวาโดยไม่ต้องมีป้าย",sign:"ยกป้ายให้กล้องดู มอเตอร์จะไม่หมุน",park:"วางรถบนเส้นหลังจุดเขียวสุดท้าย หันหน้าเข้าเส้น T"};
 $("mission_practice").onchange=e=>act("set",{practice:e.target.value});
 panels.mission = {show(s) {
   raceChecks(s);raceReview(s);
@@ -181,10 +185,11 @@ panels.mission = {show(s) {
   $("mission_start").disabled = s.running; $("mission_stop").disabled = !s.running;
   $("mission_time").textContent = s.elapsed.toFixed(1) + " s";
   const m=s.monitor||{}, locked=s.running||s.paused||s.armed;
+  drivingShow(s,locked);
   $("mission_practice").value=s.practice;
   $("mission_task").textContent=raceTasks[s.practice]+(s.practice==="full"?"":" (ไม่นับคะแนน)");
   $("mission_mode").textContent=s.paused?"พักรอวางรถ":s.armed?"รอกด KEY1":!s.running&&!s.result?(s.checks.some(c=>c[2]==="bad")?"รอตรวจระบบ":"พร้อม"):raceLabels[s.mode]||s.mode;
-  $("mission_reader").textContent=(m.reader||"classic").toUpperCase()+(m.slot?" ช่อง "+m.slot:"");
+  $("mission_reader").textContent=s.practice==="route"?"เส้นทางวิทยากร":s.practice==="calibrate"?"ปิดระหว่างทดสอบ":(m.reader||"classic").toUpperCase()+(m.slot?" ช่อง "+m.slot:"");
   $("mission_sign").textContent=m.sign?(raceLabels[m.sign]||m.sign)+" "+m.confidence+"%":"ไม่มีป้าย";
   $("mission_votes").textContent=(m.votes||0)+" / "+(m.window||7)+" ภาพ (ต้องการ "+(m.need||4)+")";
   $("mission_pending").textContent=s.pending?raceLabels[s.pending]+(s.mode==="FOLLOW"?" อีก "+m.ttl+" วินาที":""):"—";
@@ -194,6 +199,12 @@ panels.mission = {show(s) {
   $("mission_power").textContent=wheels.join("% · ")+"% / "+(m.fps||0);
   $("mission_why").textContent=m.reason||(s.result?.finished?"กรรมการตรวจตำแหน่งล้อก่อนให้โบนัสจอด":"");
   for(const el of document.querySelectorAll('[id^="mission_"] input, input[id^="mission_"], #mission_save, #mission_practice'))el.disabled=!!locked;
+  if(s.driving.profile==="demo"){
+    $("mission_sign_timeout").disabled=true;
+    $("mission_sign_timeout_v").textContent="7 (Demo)";
+    $("mission_sign_timeout").max=7;
+    $("mission_sign_timeout").value=7;
+  }else $("mission_sign_timeout").max=6;
   $("mission_watch_only").checked = s.watch_only; $("mission_watch_only").disabled = !!locked;
   $("mission_compensate").checked = s.compensate;
   $("mission_events").textContent = s.events.length ? s.events.join("\\n") : "ยังไม่มี";
@@ -213,6 +224,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.compensate = True
         self.log_path = log_path
         self.practice = "full"
+        self.driving = Driving(ctx, self.studio)
         self.monitor = {}
         self.camera_at = None
         self.vision_error = False
@@ -231,6 +243,21 @@ $("mission_save").addEventListener("click", () => act("save"));
 
     def handle(self, action, data):
         with self._lock:
+            if action in ("/program", "/trial", "/confirm_motor"):
+                if self.running or getattr(self, "armed", False) or getattr(self, "paused", False):
+                    raise ValueError("หยุดรถก่อนปรับค่า")
+                if action == "/program" and self.practice == "route":
+                    self.driving.program(data, self.simulator)
+                    self.message = "บันทึกเส้นทางสาธิตหนึ่งรอบแล้ว"
+                elif action == "/trial" and self.practice == "calibrate":
+                    self.driving.trial_settings(data.get("stage"), data.get("power"))
+                    self.message = "ตรวจล้อและกำลังก่อนกดเริ่ม"
+                elif action == "/confirm_motor" and self.practice == "calibrate":
+                    self.driving.confirm()
+                    self.message = "เก็บค่าที่ทดสอบแล้ว"
+                else:
+                    raise ValueError("เลือกแบบฝึกให้ตรงกับคำสั่ง")
+                return self._snapshot()
             if action == "/photo":
                 if self.running or getattr(self, "armed", False) or getattr(self, "paused", False):
                     raise ValueError("จบรอบก่อนดูภาพ")
@@ -260,7 +287,9 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.voter.reset()
         try:
             line_cfg = self.ctx.line._replace(min_green_area=self.settings["green_area"])
-            observation, line_result, sign = observe(frame, line_cfg, self.voter, detector=self.detector)
+            bypass = self.practice in ("route", "calibrate")
+            detector = (lambda *_: None) if bypass else self.detector
+            observation, line_result, sign = observe(frame, line_cfg, self.voter, detector=detector)
             self.vision_error = False
             self.camera_at = self.ctx.clock()
         except Exception:
@@ -271,12 +300,12 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.message = "อ่านป้าย AI ไม่ได้ กลับไปทดสอบโมเดลหรือเลือก Classic"
             return frame, None
         command, motors = None, None
-        teacher = getattr(self.detector, "__self__", None)
+        teacher = getattr(detector, "__self__", None)
         raw = getattr(teacher, "reading", None)
         label, score, reason = raw or ((sign.label, sign.confidence, "") if sign else ("", 0, ""))
         with self._lock:
             votes, window = self.voter.tally()
-            self.monitor = dict(reader=getattr(teacher, "mode", "classic"), slot=getattr(teacher, "active", None),
+            self.monitor = dict(reader=self.practice if bypass else getattr(teacher, "mode", "classic"), slot=getattr(teacher, "active", None),
                                 sign=label, candidate=getattr(teacher, "candidate", False), confidence=round(score*100), reason=reason,
                                 votes=votes, need=self.voter.min_votes, window=window,
                                 shape=observation.shape, green=observation.green_bottom, fps=round(fps, 1))
@@ -284,6 +313,12 @@ $("mission_save").addEventListener("click", () => act("save"));
             previous, before = self.run_state, len(self.events)
             if reviewing:
                 command, motors = self._advance(observation, line_result, now)
+                if (self.studio and self.practice != "calibrate" and
+                        self.driving.motion.stalled(frame, now, motors, self.run_state.mode)):
+                    self._event("STALL", "ตรวจล้อและพื้นสนาม")
+                    self._fault("ภาพพื้นไม่เปลี่ยน รถอาจติดขัด ตรวจล้อก่อนเริ่มต่อ")
+                    motors = None
+                    command = fsm.Command("stop")
             self.monitor.update(wheels=[round(v*100) for v in (motors or (0, 0))],
                                 ttl=round(max(0, self.run_state.pending_until-now), 1) if self.run_state.pending else 0)
             if reviewing:
@@ -308,7 +343,14 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.elapsed = now - self.started
         previous = self.run_state
         task = self.practice
-        if task not in ("full", "nstru") and self.elapsed >= (4 if task == "line" else 12):
+        if task == "calibrate":
+            if self.elapsed >= .35 or self.watch_only:
+                if not self.watch_only:
+                    self.driving.trial = (self.driving.stage, self.driving.power)
+                self._finish("ตรวจว่าล้อหมุนจริงก่อนยืนยัน" if not self.watch_only else "ดูอย่างเดียว ไม่ได้ทดสอบล้อ", True)
+                return fsm.Command("stop"), None
+            return fsm.Command("drive"), self.driving.pulse()
+        if task not in ("full", "nstru", "route") and self.elapsed >= (4 if task == "line" else 12):
             self._finish("จบการฝึกตามเวลา" if task == "line" else "หมดเวลาฝึก", task == "line")
             return fsm.Command("stop"), None
         if task == "sign":
@@ -325,6 +367,10 @@ $("mission_save").addEventListener("click", () => act("save"));
                 observation = observation._replace(green_bottom=None)
             elif previous.mode == FOLLOW and ready:
                 observation = observation._replace(sign=task.upper() if task != "cross" else None)
+        if (task == "route" and previous.mode == FOLLOW and not previous.locked and ready
+                and observation.green_bottom >= self.cfg.green_trigger):
+            action = self.driving.route[self.driving.index]
+            observation = observation._replace(sign=action)
         detail = self.monitor.get("reason", "")
         if detail and detail != self.last_reason:
             self._event("SKIP", "{} {}% {}".format(self.monitor["sign"], self.monitor["confidence"], detail))
@@ -333,13 +379,17 @@ $("mission_save").addEventListener("click", () => act("save"));
         mode = self.run_state.mode
         if previous.mode == FOLLOW and previous.pending and not self.run_state.pending and mode == FOLLOW:
             self._event("EXPIRED", previous.pending + " หมดอายุ")
-        if command.display in SIGN_NAMES and previous.pending != command.display:
+        if task == "route" and mode == fsm.THINK and previous.mode != mode:
+            self._event("ROUTE", str(self.driving.index+1) + " " + (self.run_state.pending or "STRAIGHT"))
+        if task != "route" and command.display in SIGN_NAMES and previous.pending != command.display and observation.sign:
             self._event("READ", "{} {}%".format(command.display, self.monitor.get("confidence", 0)))
         if mode != previous.mode or command.display is not None:
             self._event(mode, command.display)
             if mode == fsm.CROSS:
                 self._event("GO", self.run_state.after_cross or "ตรงไป")
-        if self.run_state.locked or mode != FOLLOW or previous.mode != FOLLOW:
+                if task == "route":
+                    self.driving.index += 1
+        if self.run_state.locked or mode not in (FOLLOW, fsm.THINK) or previous.mode not in (FOLLOW, fsm.THINK):
             self.voter.reset()
         if mode != FOLLOW or self.run_state.locked:
             self.marker = Marker()
@@ -349,7 +399,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         elif line_result.found:
             self.steer = self.pid.update(line_result.error, dt)
         speed = speed_for_error(observation.error, *self.speeds)
-        limit = self.ctx.pid["max_speed"]
+        limit = self.driving.ceiling
         if mode == FOLLOW:
             # Begin slowing on the first candidate, before majority voting.
             if self.monitor["sign"] or self.monitor["candidate"] or self.run_state.pending:
@@ -359,14 +409,13 @@ $("mission_save").addEventListener("click", () => act("save"));
             if observation.shape == "curve" or abs(observation.heading or 0) > .08:
                 speed = min(speed, self.speeds[0]*.70)
         if mode in (PARK_APPROACH, fsm.PARK_OFFSET):
+            if mode == PARK_APPROACH and command.kind == "follow" and observation.heading is not None:
+                self.steer += .25*observation.heading
             limit = min(limit, self.cfg.park_speed)
             speed = limit
             self.steer = min(speed, max(-speed, self.steer))
         motors = motors_for(command, self.steer, speed, self.ctx.trim)
-        if motors:
-            # Preserve the steering ratio and trim while enforcing the team's ceiling.
-            scale = limit / max(limit, abs(motors[0]), abs(motors[1]))
-            motors = tuple(v * scale for v in motors)
+        motors = self.driving.apply(motors, limit, now)
         if mode in (FOLLOW, PARK_APPROACH) and not line_result.found:
             if self.lost_since is None:
                 self.lost_since = now
@@ -381,13 +430,19 @@ $("mission_save").addEventListener("click", () => act("save"));
         if self.wide_since is not None and now - self.wide_since >= 1.0:
             self._fault("เห็นแต่เส้นกว้างนานเกินไป ตรวจกรอบภาพและสีเส้น")
         elif mode == fsm.FAILED:
-            self._fault({"CHECK P": "พบเส้น T แต่ยังไม่ยืนยันการเข้าจอด ตรวจป้าย P และจุดเขียว",
+            self._fault({"PARK ANGLE": "รถยังไม่ตรงก่อนถึง T ตรวจแนวทางเข้าจอด",
+                         "SIGN CONFLICT": "พบป้ายขัดกัน ตรวจป้ายที่แยกนี้",
+                         "SIGN TIME": "จำป้ายนานเกินกำหนด วางใหม่ก่อนป้าย",
+                         "SEARCH LOST": "ค้นหาเส้นไม่สำเร็จ วางรถใหม่",
+                         "ALIGN LOST": "จัดแนวไม่สำเร็จ ตรวจมุมล้อและเส้นทาง",
+                         "CHECK ROAD": "ไม่เห็นทางขณะหยุดตัดสินใจ",
+                         "CHECK P": "พบเส้น T แต่ยังไม่ยืนยันการเข้าจอด ตรวจป้าย P และจุดเขียว",
                          "TURN LOST": "หมุนแล้วไม่พบเส้นใหม่", "LOST STOP": "ไม่เห็นเส้นหลังหยุดรอ"}.get(
                 command.display, "ตรวจเส้นทางเข้าจอดและเส้น T"))
         elif mode == DONE:
             self._finish("จบภารกิจ", finished=True)
         elif mode == FOLLOW and ((task == "cross" and previous.mode == fsm.CROSS)
-                                 or (task in ("left", "right") and previous.mode in (fsm.TURN_LEFT, fsm.TURN_RIGHT))):
+                                 or (task in ("left", "right") and previous.mode in (fsm.TURN_LEFT, fsm.TURN_RIGHT, fsm.ALIGN))):
             self._finish("จบการฝึก", finished=True)
         elif self.time_limit is not None and self.elapsed >= self.time_limit:
             self._finish("หมดเวลา", finished=False)
@@ -409,6 +464,7 @@ $("mission_save").addEventListener("click", () => act("save"));
     def _new_run(self):
         self.run_state = MissionState()
         self.events = []
+        self.driving.reset()
         self.review = RunReview()
         self.marker = Marker()
         self.last_reason = ""
@@ -419,11 +475,17 @@ $("mission_save").addEventListener("click", () => act("save"));
     def _start(self):
         if self.running:
             return
+        if self.practice == "route":
+            if self.ctx.clock() >= self.driving.route_until:
+                raise ValueError("กรุณายืนยันเส้นทางสาธิตก่อนเริ่ม")
+            self.driving.route_until = 0
+        if self.practice == "calibrate" and self.driving.power/100. > self.ctx.pid["max_speed"]:
+            raise ValueError("กำลังทดสอบเกินเพดาน PID")
         self._new_run()
         self.result = None
         if self.practice == "park":
             self.run_state = MissionState(mode=PARK_APPROACH)
-        self._event("START", self.practice)
+        self._event("START", self.practice + " / " + self.driving.profile)
         reference = self.ctx.params.get("reference_voltage", 12.0)
         self.voltage = self.ctx.battery() if self.compensate else None
         pid = self.ctx.pid
@@ -433,6 +495,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.cfg = base._replace(park_speed=compensate(base.park_speed, self.voltage, reference),
                                  cross_speed=compensate(base.cross_speed, self.voltage, reference),
                                  turn_speed=compensate(base.turn_speed, self.voltage, reference))
+        self.cfg = self.driving.configure(self.cfg)
         self.pid = PID(kp=pid["kp"], kd=pid["kd"])
         self.voter.reset()
         self.running = True
@@ -478,7 +541,22 @@ $("mission_save").addEventListener("click", () => act("save"));
             if key == "practice":
                 if value not in self.practices:
                     raise ValueError("ไม่พบแบบฝึก")
+                self.driving.route_until = 0
+                self.driving.trial = None
                 self.practice = value
+                if value in ("route", "calibrate"):
+                    self.driving.profile = "demo"
+                    self.driving.search = False
+            elif key == "profile":
+                if value not in PROFILES or self.practice in ("route", "calibrate"):
+                    raise ValueError("เลือกรูปแบบการขับให้ตรงภารกิจ")
+                self.driving.profile = value
+                self.driving.search = False
+            elif key in ("search", "wait"):
+                if (type(value) is not bool or self.practice in ("route", "calibrate") or
+                        self.driving.profile != ("demo" if key == "search" else "standard")):
+                    raise ValueError("ตัวเลือกไม่ตรงโหมดขับ")
+                setattr(self.driving, key, value)
             elif key in ("watch_only", "compensate"):
                 if not isinstance(value, bool):
                     raise TypeError("{} must be true or false".format(key))
@@ -506,7 +584,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         events = ["{:5.1f}s  {:14s} {}".format(t, mode, display or "") for t, mode, display in (self.events[-SHOWN_EVENTS:] if self.running else self.events[-200:])]
         idle = not (self.running or getattr(self, "paused", False) or getattr(self, "armed", False))
         photos = [(n, meta["title"]) for n, meta, _ in self.review.photos] if idle else []
-        return dict(self.settings, checks=readiness(self) if idle else [], photos=photos,
+        return dict(self.settings, driving=self.driving.snapshot(), simulator=self.simulator, checks=readiness(self) if idle else [], photos=photos,
                     tips=self.review.tips if idle else [], monitor=self.monitor, practice=self.practice, running=self.running, watch_only=self.watch_only, compensate=self.compensate,
                     mode=self.run_state.mode, pending=self.run_state.pending, elapsed=round(self.elapsed, 1),
                     events=events, result=self.result, message=self.message, level=self.level,

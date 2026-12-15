@@ -62,15 +62,18 @@ class RacePanel(BaseRacePanel):
     """On a real Studio robot the page can arm a run, but only KEY1 can start it."""
     armed = False
     requires_key = True
+    studio = True
+    practices = BaseRacePanel.practices + ("calibrate", "route")
     key_fault = False
     controls = BaseRacePanel.controls.replace(
         'id="mission_start">Start', 'id="mission_start">เตรียมแข่ง')
+    controls = controls.replace("</select>", '<option value="calibrate">สอบเทียบมอเตอร์</option><option value="route">เส้นทางวิทยากร</option></select>', 1)
     script = BaseRacePanel.script + """
 const showRace = panels.mission.show;
 panels.mission.show = s => {
   showRace(s);
   $("mission_start").textContent = s.armed ? "รอกด KEY1 บนรถ" : "เตรียมแข่ง";
-  $("mission_start").disabled = !s.can_arm;
+  $("mission_start").disabled = !s.can_arm || driveBusy;
   $("mission_stop").disabled = !(s.armed || s.running || s.paused);
   $("mission_stop").textContent = s.armed ? "ยกเลิก (Space)" : "Stop (Space)";
 };
@@ -104,6 +107,7 @@ panels.mission.show = s => {
         return super().handle(action, data)
 
     def halt(self, message):
+        self.driving.route_until = 0
         self.armed = False
         super().halt(message)
 
@@ -483,6 +487,6 @@ def studio_page(title, panels, device_id, demo=False):
                         "สนามจำลอง · กด Start เพื่อเริ่ม ล้างตัวเลือกดูอย่างเดียวเพื่อให้รถจำลองเคลื่อนที่" if demo else
                         "กด KEY1 เพื่อเริ่มหรือพัก เวลายังเดินต่อเมื่อพัก กดค้าง 2 วินาทีเพื่อล้างเวลา")
     if not demo:
-        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 2</small><p id="mission_task"')
+        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 3</small><p id="mission_task"')
     tooltip = (Path(__file__).resolve().parents[2] / "desktop/src/tooltip.js").read_text(encoding="utf-8")
     return page.replace("<script>", "<script>" + prefix + hints(demo) + tooltip, 1).encode()

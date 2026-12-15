@@ -74,6 +74,9 @@ def test_green_must_persist_and_not_be_at_edge(tmp_path):
         panel.step(green, 1+i*.05, 20)
         assert panel.run_state.mode == fsm.FOLLOW
     panel.step(green, 1.15, 20)
+    assert panel.run_state.mode == fsm.THINK
+    assert panel.step(green, 1.45, 20)[1] is None
+    panel.step(green, 1.7, 20)
     assert panel.run_state.mode == fsm.CROSS and panel.run_state.after_cross == "LEFT"
 
 

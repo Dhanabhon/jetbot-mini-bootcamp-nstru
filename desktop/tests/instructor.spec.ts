@@ -20,6 +20,7 @@ test.beforeEach(async ({ page }) => {
             return;
           }
           if (cmd === "ssh_run") {
+            if (args.cmd.includes("route_code.py")) return ["123456", 0];
             if (args.cmd.includes("torch.cuda")) return ["1.10\n0.11\nTrue", 0];
             if (args.cmd.includes("journalctl"))
               return ["Started\nerror camera\npassword=secret123", 0];
@@ -53,6 +54,8 @@ test("no Studio service required, SSH login, checks, terminal, logs and disconne
   await click("เลขรถและลายนิ้วมือตรงกัน");
   await page.locator("input[type=password]").fill("fixture");
   await click("เข้าสู่ระบบ");
+  await click("รหัสเส้นทาง");
+  await expect(page.getByText(/123456/)).toBeVisible();
   await click("PyTorch / torchvision / CUDA");
   await expect(page.locator("pre")).toContainText("True");
   await click("บันทึกรายงาน");

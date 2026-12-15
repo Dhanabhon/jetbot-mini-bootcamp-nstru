@@ -377,6 +377,21 @@ function Workspace({
     }
     run("");
   }
+  async function unlockRoute() {
+    run("route");
+    try {
+      const [output, code] = await runCommand(
+        "python3 ~/jetbot-studio-0.5/jetbot_nstru/app/route_code.py",
+      );
+      say(code === 0 && /^[0-9]{6}$/.test(output.trim())
+        ? "รหัสเส้นทาง " + output.trim() + " ใช้ครั้งเดียวภายใน 5 นาทีที่หน้าแข่ง"
+        : "ออกรหัสไม่ได้ ตรวจว่าอัปเดตรถเป็น Beta 3 แล้ว");
+    } catch (e) {
+      say(String(e));
+    } finally {
+      run("");
+    }
+  }
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -466,6 +481,11 @@ function Workspace({
             >
               <Download />
               บันทึกรายงาน
+            </button>
+            <button className="alt" disabled={!!running} onClick={unlockRoute}
+              data-tip="ออกรหัสสำหรับการสาธิตหนึ่งรอบด้วยเส้นทางที่กำหนดไว้">
+              <KeyRound />
+              รหัสเส้นทาง
             </button>
           </div>
           <small>

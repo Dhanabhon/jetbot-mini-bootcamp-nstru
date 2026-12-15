@@ -116,11 +116,13 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
 
     def page_optional(self):
         with self._lock:
-            return self.running and self.key_run
+            return self.running and self.key_run and self.practice != "calibrate"
 
     def _toggle(self, now):
         with self._lock:
-            if self.running:
+            if self.running and self.practice in ("calibrate", "route"):
+                self._finish("ยุติการสาธิตด้วย KEY1", False)
+            elif self.running:
                 self._pause("หยุดด้วย KEY1")
             elif self.paused:
                 self._resume(now)
@@ -130,7 +132,8 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
             else:
                 self._start()
                 self.key_run = True
-                self.message = "เริ่มด้วย KEY1 · กดอีกครั้งเพื่อหยุดวางรถใหม่"
+                self.message = ("กด KEY1 อีกครั้งเพื่อจบการสาธิต" if self.practice in ("route", "calibrate")
+                                else "เริ่มด้วย KEY1 · กดอีกครั้งเพื่อหยุดวางรถใหม่")
         self.ctx.beep()
 
     def _clear(self):
@@ -163,6 +166,7 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self._event("RESUME", None)
         self.voter.reset()
         self.marker = Marker()
+        self.driving.reset()
         self.pid.reset()
         self.lost_since, self.wide_since, self._last = None, None, now
         self.running, self.paused = True, False
@@ -193,6 +197,8 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         elif self.paused:
             key = "หยุดวางรถใหม่ครั้งที่ {} · เวลายังเดิน · กด KEY1 วิ่งต่อ · กดค้าง 2 วินาทีล้างเวลา".format(
                 self.replacements)
+        elif self.running and self.key_run and self.practice in ("route", "calibrate"):
+            key = "กด KEY1 อีกครั้งเพื่อหยุดและยุติรอบนี้"
         elif self.running and self.key_run:
             key = "กำลังวิ่ง เริ่มด้วย KEY1 · Wi-Fi หลุดรถก็ยังวิ่งต่อ · กด KEY1 เพื่อหยุดวางรถใหม่"
         elif self.running:

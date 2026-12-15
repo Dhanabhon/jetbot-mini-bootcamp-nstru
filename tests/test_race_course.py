@@ -75,7 +75,7 @@ def make_panel(tmp_path, task):
 def test_generated_camera_to_key1_and_logs(tmp_path, task):
     panel, key = make_panel(tmp_path, task)
     course = Course(task)
-    for i in range(500):
+    for i in range(800):
         now = .25 + .05*i
         _, motors = panel.step(course.frame(now), now, 20)
         if task == "sign":
@@ -87,7 +87,7 @@ def test_generated_camera_to_key1_and_logs(tmp_path, task):
     assert panel.events[-1][1] == "FINISH"
     if task != "full":
         assert panel.result is None and not list(tmp_path.glob("*.csv"))
-        press(panel, key, 30)
+        press(panel, key, 41)
         assert not panel.running
         return
     assert panel.result["finished"]

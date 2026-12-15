@@ -61,17 +61,23 @@ def draw_sign(frame, label, now):
         cv2.putText(frame, "STOP", (x-25, y+6), cv2.FONT_HERSHEY_SIMPLEX, .57, white, 2)
     else:
         cv2.circle(frame, (x, y), r, blue, -1)
-        dx, dy = {"left": (-21, 0), "right": (21, 0), "straight": (0, -21)}[label]
-        cv2.arrowedLine(frame, (x-dx, y-dy), (x+dx, y+dy), white, 7, tipLength=.42)
+        if label == "straight":
+            cv2.arrowedLine(frame, (x, y+21), (x, y-21), white, 7, tipLength=.42)
+        else:
+            side = 1 if label == "right" else -1
+            cv2.line(frame, (x, y+19), (x, y-9), white, 7)
+            cv2.arrowedLine(frame, (x, y-9), (x+side*21, y-9), white, 7, tipLength=.55)
 
 
 class Course:
     """Synthetic camera for race practice. Travel and turn progress use wheel commands."""
     route = ("straight", "left", "none", "right", "stop", "parking", "T")
 
-    def __init__(self, practice):
+    def __init__(self, practice, route=()):
         self.practice = practice
-        if practice == "nstru":
+        if practice == "route":
+            self.route = tuple(item.lower() for item in route) + ("T",)
+        elif practice == "nstru":
             self.route = ("none", "left", "none", "right", "none", "parking", "T")
         elif practice != "full":
             self.route = (practice,)
@@ -120,18 +126,19 @@ class Course:
         if label == "sign":
             draw_sign(frame, scene if scene != "none" else "left", now)
         elif label != "line" and self.rotation < .32:
-            if .08 < self.distance < .54 and self.practice in ("full", "nstru"):
-                draw_sign(frame, label, now)
             y = int(180 + (self.distance-.55)*660)
             cv2.line(frame, (0, y), (319, y), (24,)*3, 18)
             cv2.rectangle(frame, (99, y-25), (131, y+25), (0, 210, 0), -1)
+            if .08 < self.distance < .54 and self.practice in ("full", "nstru"):
+                draw_sign(frame, label, now)
         return frame
 
 
 class DemoRace(RacePanel):
     title = "แข่งจำลอง"
-    practices = RacePanel.practices + ("nstru",)
-    controls = RacePanel.controls.replace('</select>', '<option value="nstru">ซ้อมสนาม NSTRU</option></select>', 1)
+    simulator = studio = True
+    practices = RacePanel.practices + ("nstru", "route", "calibrate")
+    controls = RacePanel.controls.replace('</select>', '<option value="nstru">ซ้อมสนาม NSTRU</option><option value="calibrate">สอบเทียบมอเตอร์</option><option value="route">เส้นทางวิทยากร</option></select>', 1)
 
     def _snapshot(self):
         state = super()._snapshot()
@@ -171,7 +178,7 @@ def serve(directory, launch=False):
             with app.gate:
                 if app.active == "mission":
                     if race.started is None or course.practice != race.practice:
-                        course = Course(race.practice)
+                        course = Course(race.practice, race.driving.route)
                     frame = course.frame(now, teacher.scene)
                     world = course
                 else:
