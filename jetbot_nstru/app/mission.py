@@ -10,7 +10,7 @@ import time
 
 from .. import fsm
 from ..fsm import DONE, FOLLOW, PARK_APPROACH, STOP_WAIT, MissionConfig, MissionState, Observation
-from ..line import detect_line, track_shape, lane_heading
+from ..line import detect_line, track_shape, lane_heading, through_cross
 from . import race_ui, driving_ui
 from .driving import Driving, PROFILES
 from .race_support import Marker, PassedSign, RunReview, readiness
@@ -201,7 +201,8 @@ panels.mission = {body:missionBody,show(s) {
   task.value=s.rehearsal?"rehearsal":s.practice;
   $("mission_task").textContent=raceTasks[s.practice]+(s.practice==="full"?"":" (ไม่นับคะแนน)");
   $("mission_mode").textContent=s.paused?"พักรอวางรถ":s.armed?"รอกด KEY1":!s.running&&!s.result?(s.checks.some(c=>c[2]==="bad")?"รอตรวจระบบ":"พร้อม"):raceLabels[s.mode]||s.mode;
-  if(s.running && m.waiting_green) $("mission_mode").textContent="หยุดรอยืนยันจุดเขียว";
+  if(s.running && m.waiting_green) $("mission_mode").textContent="หยุดรอจุดเขียวและเส้นตัด";
+  if(s.running && m.waiting_road) $("mission_mode").textContent="หยุดรอภาพเส้นกลับมา";
   $("mission_reader").textContent=s.practice==="route"?"เส้นทางวิทยากร":s.practice==="calibrate"?"ปิดระหว่างทดสอบ":(m.reader||"classic").toUpperCase()+(m.slot?" ช่อง "+m.slot:"");
   $("mission_sign").textContent=m.sign?(raceLabels[m.sign]||m.sign)+" "+m.confidence+"%":"ไม่มีป้าย";
   $("mission_votes").textContent=(m.votes||0)+" / "+(m.window||7)+" ภาพ (ต้องการ "+(m.need||4)+")";
@@ -304,11 +305,23 @@ $("mission_save").addEventListener("click", () => act("save"));
     def step(self, frame, now, fps):
         if self.running and self._last is not None and now - self._last > .30:
             self.voter.reset()
+            self.marker.clear_evidence()
         try:
             line_cfg = self.ctx.line._replace(min_green_area=self.settings["green_area"])
             bypass = self.practice in ("route", "calibrate")
             detector = (lambda *_: None) if bypass else self.detector
-            observation, line_result, sign = observe(frame, line_cfg, self.voter, detector=detector)
+            # The steering crop is tunable and may contain a sign or just the
+            # bottom few rows. Use the standard road view for junctions and T.
+            road_cfg = line_cfg._replace(roi_top=.55) if self.studio and self.practice != "line" else line_cfg
+            observation, line_result, sign = observe(frame, road_cfg, self.voter, detector=detector)
+            if (road_cfg != line_cfg and self.run_state.mode in (FOLLOW, PARK_APPROACH)
+                    and observation.shape in ("lane", "curve")):
+                steering = detect_line(frame, line_cfg)
+                # A transverse bar at the far edge of a large crop can drag
+                # the centroid sideways before the junction reaches the car.
+                if track_shape(steering) in ("lane", "curve", "lost"):
+                    observation = observation._replace(line_found=steering.found, error=steering.error,
+                                                       shape=observation.shape if steering.found else "lost")
             self.vision_error = False
             self.camera_at = self.ctx.clock()
         except Exception:
@@ -338,7 +351,8 @@ $("mission_save").addEventListener("click", () => act("save"));
                     self._fault("ภาพพื้นไม่เปลี่ยน รถอาจติดขัด ตรวจล้อก่อนเริ่มต่อ")
                     motors = None
                     command = fsm.Command("stop")
-            self.monitor.update(waiting_green=self.marker.waiting is not None, wheels=[round(v*100) for v in (motors or (0, 0))],
+            self.monitor.update(waiting_green=self.marker.waiting is not None,
+                                waiting_road=self.run_state.road_lost_at is not None, wheels=[round(v*100) for v in (motors or (0, 0))],
                                 ttl=round(max(0, self.run_state.pending_until-now), 1) if self.run_state.pending else 0)
             if reviewing:
                 self.review.inspect(frame, self, self.events[before:], observation, previous)
@@ -383,8 +397,15 @@ $("mission_save").addEventListener("click", () => act("save"));
                 self._event("SIGN", observation.sign)
                 self._finish("ยืนยันป้าย " + observation.sign, True)
             return fsm.Command("stop"), None
+        if previous.mode == fsm.THINK and previous.road_lost_at is not None:
+            # A dark patch or a bare bar is not a recovered road.
+            if observation.shape == "wide" or (observation.shape == "cross" and not through_cross(line_result)):
+                observation = observation._replace(line_found=False)
         ready = self.marker.update(line_result, observation, self.cfg, now)
-        observation = observation._replace(marker_ready=ready)
+        # Keep the observed position in the monitor. A confirmed green can
+        # briefly leave the image while stationary before the cross is visible.
+        observation = observation._replace(marker_ready=ready, green_bottom=(
+            self.marker.confirmed_bottom if ready and observation.green_bottom is None else observation.green_bottom))
         self.monitor.update(green_frames=self.marker.count, cross=self.marker.cross)
         if task in ("left", "right", "cross", "line"):
             observation = observation._replace(sign=None)
@@ -400,16 +421,19 @@ $("mission_save").addEventListener("click", () => act("save"));
         if self.passed_sign.repeated(detection):
             self.voter.reset()
             observation = observation._replace(sign=None)
-        # Brake on a valid approach at the trigger. Keep collecting real votes
-        # while stationary, including after a short gap in the green mask.
+        # On an early trigger the black bar can still be outside the ROI.
+        # Approach slowly until it is visible or the green reaches the near
+        # zone. A lone green flash on a clear lane only slows this frame.
         if (previous.mode == FOLLOW and not previous.locked and task != "line"
-                and self.marker.count and observation.green_bottom >= self.cfg.green_trigger
+                and self.marker.count
+                and observation.green_bottom >= self.cfg.green_trigger
+                and (self.marker.cross or (self.marker.count >= 2 and observation.green_bottom >= .85))
                 and not ready and self.marker.waiting is None):
             self.marker.waiting = now
-            self._event("WAIT GREEN", "รอยืนยันจุดเขียว")
+            self._event("WAIT GREEN", "รอยืนยันจุดเขียวและเส้นตัด")
         if self.marker.waiting is not None:
             if now - self.marker.waiting >= 1.6 or not observation.line_found:
-                self._fault("ยืนยันจุดเขียวไม่ได้ ตรวจเส้น แสง และจำนวนภาพยืนยัน")
+                self._fault("ยืนยันจุดเขียวกับเส้นตัดไม่ได้ ตรวจตำแหน่งจุดเขียว เส้นดำ และกรอบมองเส้น")
                 return fsm.Command("stop"), None
         if self.expired_sign and previous.mode == FOLLOW:
             if observation.sign == self.expired_sign:
@@ -466,8 +490,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         if command.kind != "follow":
             self.pid.reset()
             self.steer = 0.
-        elif line_result.found:
-            self.steer = self.pid.update(line_result.error, dt)
+        elif observation.line_found:
+            self.steer = self.pid.update(observation.error, dt)
         speed = speed_for_error(observation.error, *self.speeds)
         limit = self.driving.ceiling
         if command.kind == "drive":
@@ -493,7 +517,7 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.steer = min(speed, max(-speed, self.steer))
         motors = motors_for(command, self.steer, speed, self.ctx.trim)
         motors = self.driving.apply(motors, limit, now)
-        if mode in (FOLLOW, PARK_APPROACH) and not line_result.found:
+        if mode in (FOLLOW, PARK_APPROACH) and not observation.line_found:
             if self.lost_since is None:
                 self.lost_since = now
                 self._event("LOST", "ไม่เห็นเส้น หยุดล้อ")

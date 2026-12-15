@@ -82,6 +82,8 @@ class MissionState(NamedTuple):
     side_at: float = 0.
     remembered: float = 0.
     centred_at: Optional[float] = None
+    road_lost_at: Optional[float] = None
+    road_frames: int = 0
 
     @property
     def turn_direction(self):
@@ -121,7 +123,7 @@ def _track(obs, cfg):
 def _follow(state, obs, now, cfg):
     # A terminal bar is a stop even when the parking sign was missed.
     # Only PARK_APPROACH may award a finish.
-    if obs.shape == "T" and obs.line_found and obs.green_bottom is None:
+    if obs.shape == "T" and obs.line_found:
         state = state._replace(tees=state.tees + 1)
         if state.tees >= cfg.park_confirm:
             return _enter(state, FAILED, now), Command("stop", display="CHECK P")
@@ -242,12 +244,22 @@ def step(state: MissionState, obs: Observation, now: float,
         return _follow(state, obs, now, cfg)
 
     if state.mode == THINK:
-        if not obs.line_found or obs.shape == "T":
+        if obs.shape == "T":
             return _enter(state, FAILED, now), Command("stop", display="CHECK ROAD")
         if cfg.demo and obs.sign and state.pending and obs.sign != state.pending:
             return _enter(state, FAILED, now), Command("stop", display="SIGN CONFLICT")
+        if state.road_lost_at is not None and (
+                now-state.road_lost_at >= .8 or now-state.entered_at >= cfg.think+.8):
+            return _enter(state, FAILED, now), Command("stop", display="CHECK ROAD")
+        if not obs.line_found:
+            since = now if state.road_lost_at is None else state.road_lost_at
+            return state._replace(road_lost_at=since, road_frames=0), Command("stop")
         if obs.sign and not state.pending:
             state = state._replace(pending=obs.sign)
+        if state.road_lost_at is not None:
+            if state.road_frames == 0:
+                return state._replace(road_frames=1), Command("stop")
+            state = state._replace(road_lost_at=None, road_frames=0)
         if now-state.entered_at < cfg.think:
             return state, Command("stop")
         return _junction(state, now, cfg, False)

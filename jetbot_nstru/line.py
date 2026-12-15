@@ -110,6 +110,26 @@ def lane_heading(line):
     return float(far - near)
 
 
+def through_cross(line):
+    """A transverse bar with a narrow central track entering and leaving it."""
+    black = line.mask != 0
+    h, w = black.shape
+    rows = np.flatnonzero(black.mean(axis=1) >= .65)
+    if len(rows) < 3:
+        return False
+    top, bottom = rows[0], rows[-1] + 1
+    if bottom-top > .45*h or len(rows) < .8*(bottom-top):
+        return False
+    depth = max(4, h//8)
+    for band in (black[max(0, top-depth):top], black[bottom:bottom+depth]):
+        if len(band) < 3:
+            return False
+        columns = band.mean(axis=0) >= .6
+        if columns.mean() > .45 or columns[w//4:3*w//4].sum() < .015*w:
+            return False
+    return True
+
+
 def track_shape(line):
     """Separate a through-cross from a terminal T and a narrow, aligned exit lane."""
     if not line.found:

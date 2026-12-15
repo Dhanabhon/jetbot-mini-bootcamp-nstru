@@ -26,7 +26,7 @@ Bootcamp 1 วันสำหรับนักศึกษา มหาวิ�
 
 **JetBot Studio สำหรับทีมงาน** ดู[คู่มือออฟไลน์ 4 ขั้น ตั้งแต่ติดตั้งบน JetBot และ Windows 11 จนถึงจับคู่และตรวจรับ](docs/setup/studio-offline.md) หรือ[ดาวน์โหลด PDF พร้อมใบตรวจรับ 8 คัน](docs/assets/jetbot-studio-offline-th.pdf) ใช้พอร์ต `8080` สำหรับ Studio
 
-**JetBot Studio 0.5 Beta 9** [ซ้อมทีละภารกิจและทดสอบโหมดแข่ง KEY1](docs/setup/studio-race.md) อัปเกรดบริการบนรถด้วย Universal r13 เพื่อใช้การตัดสินใจและหน้าจอแข่งรุ่นใหม่
+**JetBot Studio 0.5 Beta 10** [ซ้อมทีละภารกิจและทดสอบโหมดแข่ง KEY1](docs/setup/studio-race.md) อัปเกรดบริการบนรถด้วย Universal r14 เพื่อใช้การตัดสินใจและหน้าจอแข่งรุ่นใหม่
 
 **สำหรับวิทยากร** [ตรวจระบบ เปิด Terminal และดู Log ผ่าน SSH ด้วย Desktop 0.4 ขึ้นไป](docs/setup/studio-instructor.md) ใช้กับรถ 0.3 ได้โดยไม่ต้องลง Studio บนรถซ้ำ
 

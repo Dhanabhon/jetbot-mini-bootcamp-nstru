@@ -4,6 +4,8 @@ from collections import deque
 
 import cv2
 
+from ..line import through_cross
+
 
 class PassedSign:
     """Reject a lingering sign through brief detection gaps after a crossing."""
@@ -40,32 +42,49 @@ class PassedSign:
 class Marker:
     def __init__(self):
         self.waiting = None
+        self.clear_evidence()
+
+    def clear_evidence(self):
+        self.cross_at = self.green_at = self.confirmed_bottom = None
+        self.cross = False
         self.reset_votes()
 
     def reset_votes(self):
         self.count = 0
         self.previous = None
-        self.cross = False
 
     def update(self, line, obs, cfg, now):
-        box = line.green_box
-        if not box or not obs.line_found:
-            self.reset_votes()
+        # The two features can enter the camera ROI in either order.
+        # Never carry evidence across a camera stall, a lost road or a terminal T.
+        if not obs.line_found or obs.shape == "T":
+            self.clear_evidence()
             return False
+        if obs.shape == "cross" and through_cross(line):
+            self.cross_at = now
+        self.cross = self.cross_at is not None and now-self.cross_at <= .45
+        box = line.green_box
+        if not box:
+            self.reset_votes()
+            return (self.cross and self.green_at is not None and now-self.green_at <= .30
+                    and self.waiting is not None)
         x, y, w, h = box
         centre = (x + w/2) / line.mask.shape[1]
         if not (cfg.green_margin <= centre <= 1-cfg.green_margin and .35 <= w/h <= 3):
+            self.green_at = None
             self.reset_votes()
             return False
         if self.previous:
             prev_t, prev_x, prev_y = self.previous
             if now-prev_t > .30 or abs(prev_x-centre) > .16 or obs.green_bottom < prev_y-.10:
-                self.reset_votes()
+                self.clear_evidence()
         self.count += 1
         self.previous = now, centre, obs.green_bottom
-        self.cross |= obs.shape == "cross"
-        # A visible through-cross supports the marker. Without it require an extra frame.
-        return self.count >= cfg.green_confirm + (0 if self.cross else 1)
+        if self.count >= cfg.green_confirm and obs.green_bottom >= cfg.green_trigger:
+            self.green_at = now
+            self.confirmed_bottom = obs.green_bottom
+            return self.cross
+        self.green_at = None
+        return False
 
 
 class RunReview:

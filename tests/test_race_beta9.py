@@ -97,6 +97,7 @@ def test_slow_camera_warns_and_completes_five_vote_course(tmp_path):
 def test_missing_green_after_braking_cannot_restart_motion(tmp_path):
     panel, _ = start(tmp_path)
     near = line_frame()
+    near[182:200] = 24
     near[177:222, 99:132] = (0, 210, 0)
     for i in range(11):
         assert panel.step(near if i < 2 else line_frame(), .25+i*.2, 5)[1] is None
