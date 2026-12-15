@@ -52,6 +52,7 @@ class MissionConfig(NamedTuple):
     align: bool = False
     demo: bool = False
     search: bool = False
+    align_speed: float = .18  # zero means calibrated pivot exceeds the allowed power
 
 
 class Observation(NamedTuple):
@@ -80,6 +81,16 @@ class MissionState(NamedTuple):
     side_at: float = 0.
     remembered: float = 0.
     centred_at: Optional[float] = None
+
+    @property
+    def turn_direction(self):
+        if self.mode == TURN_LEFT:
+            return LEFT
+        if self.mode == TURN_RIGHT:
+            return RIGHT
+        if self.mode == ALIGN and self.after_cross in (LEFT, RIGHT):
+            return self.after_cross
+        return None
 
 
 class Command(NamedTuple):
@@ -170,9 +181,14 @@ def _align(state, obs, now, cfg):
     error = obs.error + .45 * obs.heading
     if abs(error) <= .13 and abs(obs.heading) <= .12:
         if state.count + 1 >= cfg.turn_confirm:
+            # Only an actual turn consumes a junction. Recovery must see the next marker.
+            if state.turn_direction is None:
+                return MissionState(entered_at=now), Command("follow")
             return _finish_action(state, now, cfg), Command("follow")
         return state._replace(count=state.count+1), Command("stop")
-    power = min(.18, cfg.turn_speed) * (1 if error > 0 else -1)
+    if cfg.align_speed <= 0:
+        return _enter(state, FAILED, now), Command("stop", display="ALIGN POWER")
+    power = min(cfg.align_speed, cfg.turn_speed) * (1 if error > 0 else -1)
     return state._replace(count=0), Command("drive", power, -power)
 
 
@@ -187,7 +203,7 @@ def _turn(state, obs, now, cfg):
                and abs(obs.error) < cfg.turn_done_error)
     count = state.count + 1 if aligned else 0
     if aligned and cfg.align:
-        return _enter(state, ALIGN, now, count=0), Command("stop")
+        return _enter(state, ALIGN, now, count=0, after_cross=state.turn_direction), Command("stop")
     if count >= cfg.turn_confirm:
         return _finish_action(state, now, cfg), Command("follow")
     state = state._replace(departed=departed, count=count)
@@ -218,7 +234,7 @@ def step(state: MissionState, obs: Observation, now: float,
         if elapsed >= .75 or obs.green_bottom is not None or obs.shape in ("T", "cross", "wide"):
             return _enter(state, FAILED, now), Command("stop", display="SEARCH LOST")
         if obs.line_found:
-            return _enter(state, ALIGN, now, count=0), Command("stop")
+            return _enter(state, ALIGN, now, count=0, after_cross=None), Command("stop")
         if elapsed < .25:
             return state, Command("stop")
         power = state.side * min(cfg.turn_speed, .18)

@@ -12,7 +12,7 @@ from .mission import LOG_PATH, LOST_LINE_STOP, MissionPanel, bonus_parts
 from .pid import PidPanel
 from .signs import SignPanel
 from .trim import TrimPanel
-from ..fsm import MissionState
+from ..fsm import CROSS, PARKING, MissionState
 
 KEY_DEBOUNCE = 0.5  # s; a contact bounce or a second press sooner than this is ignored
 KEY_HOLD = 2.0  # s held down = clear the clock for the next run
@@ -156,7 +156,9 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
     def _pause(self, why):
         self.running, self.paused = False, True
         self.resume_sign = None
-        if self.run_state.mode in ("PARK_APPROACH", "PARK_OFFSET"):
+        # P is committed on entry to CROSS, not while it is still a pending sign.
+        if (self.run_state.mode in ("PARK_APPROACH", "PARK_OFFSET") or
+                (self.run_state.mode == CROSS and self.run_state.after_cross == PARKING)):
             self.parking = True
         if self.studio and self.practice == "full":
             if self.parking:
@@ -166,7 +168,9 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
                 why += " วางก่อนแยกเดิม หากพักนานให้เริ่มก่อนป้าย"
             elif self.run_state.mode in ("THINK", "FAILED", "STOP_WAIT"):
                 why += " วางก่อนป้ายเพื่ออ่านใหม่"
-            elif self.run_state.mode in ("CROSS", "TURN_LEFT", "TURN_RIGHT", "ALIGN"):
+            elif self.run_state.mode == "ALIGN" and not self.run_state.turn_direction:
+                why += " วางรถกลับบนเส้นก่อนถึงแยก"
+            elif self.run_state.mode == CROSS or self.run_state.turn_direction:
                 why += " จัดรถให้ตรงบนเส้นทางออกของแยก"
         self.replacements += 1
         self._event("PAUSE", why)

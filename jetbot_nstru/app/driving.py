@@ -65,14 +65,18 @@ class Driving:
 
     def configure(self, cfg):
         if self.profile == "nstru":
-            return cfg._replace(demo=True, think=.5, align=True, search=True, sign_timeout=7.)
-        demo = self.profile == "demo"
-        pause = demo or (self.profile == "standard" and self.wait)
-        return cfg._replace(demo=demo, think=.5 if pause else 0., align=True,
-                            search=demo and self.search,
-                            sign_timeout=max(7., cfg.sign_timeout) if demo else cfg.sign_timeout,
-                            turn_speed=min(.28, cfg.turn_speed) if demo else cfg.turn_speed,
-                            park_speed=min(.18, cfg.park_speed) if demo else cfg.park_speed)
+            cfg = cfg._replace(demo=True, think=.5, align=True, search=True, sign_timeout=7.)
+        else:
+            demo = self.profile == "demo"
+            pause = demo or (self.profile == "standard" and self.wait)
+            cfg = cfg._replace(demo=demo, think=.5 if pause else 0., align=True,
+                               search=demo and self.search,
+                               sign_timeout=max(7., cfg.sign_timeout) if demo else cfg.sign_timeout,
+                               turn_speed=min(.28, cfg.turn_speed) if demo else cfg.turn_speed,
+                               park_speed=min(.18, cfg.park_speed) if demo else cfg.park_speed)
+        if cfg.demo and "pivot" in self.values:
+            cfg = cfg._replace(align_speed=self.search_power(cfg.turn_speed))
+        return cfg
 
     def program(self, data, simulator):
         route = data.get("route")

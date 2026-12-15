@@ -460,6 +460,7 @@ $("mission_save").addEventListener("click", () => act("save"));
                          "SIGN CONFLICT": "พบป้ายขัดกัน ตรวจป้ายที่แยกนี้",
                          "SIGN TIME": "จำป้ายนานเกินกำหนด วางใหม่ก่อนป้าย",
                          "SEARCH LOST": "ค้นหาเส้นไม่สำเร็จ วางรถใหม่",
+                         "ALIGN POWER": "กำลังหมุนที่สอบเทียบสูงกว่าค่าที่อนุญาต ตรวจค่าเลี้ยวและเพดานกำลัง",
                          "ALIGN LOST": "จัดแนวไม่สำเร็จ ตรวจมุมล้อและเส้นทาง",
                          "CHECK ROAD": "ไม่เห็นทางขณะหยุดตัดสินใจ",
                          "CHECK P": "พบเส้น T แต่ยังไม่ยืนยันการเข้าจอด ตรวจป้าย P และจุดเขียว",
@@ -468,7 +469,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         elif mode == DONE:
             self._finish("จบภารกิจ", finished=True)
         elif mode == FOLLOW and ((task == "cross" and previous.mode == fsm.CROSS)
-                                 or (task in ("left", "right") and previous.mode in (fsm.TURN_LEFT, fsm.TURN_RIGHT, fsm.ALIGN))):
+                                 or (task in ("left", "right") and previous.turn_direction == task.upper())):
             self._finish("จบการฝึก", finished=True)
         elif self.time_limit is not None and self.elapsed >= self.time_limit:
             self._finish("หมดเวลา", finished=False)

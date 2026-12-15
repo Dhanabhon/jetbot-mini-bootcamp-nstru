@@ -71,7 +71,7 @@ class RunReview:
             events.insert(0, (t, "SEEN", m["sign"]))
             self.last_seen = t
         self.last_sign = m["sign"] or ("candidate" if m["candidate"] else None)
-        if previous.mode in ("TURN_LEFT", "TURN_RIGHT", "ALIGN") and mode == "FOLLOW":
+        if previous.turn_direction and mode == "FOLLOW":
             events.append((t, "EXIT", None))
         for _, event, text in events:
             if event == "EXPIRED":
@@ -88,6 +88,7 @@ class RunReview:
                 self.tip({"SIGN CONFLICT": "ตรวจว่ามีหลายป้ายในภาพหรือไม่ เพิ่มภาพฝึกจากมุมที่อ่านผิด",
                           "SIGN TIME": "ตรวจจุดเขียวและระยะห่างจากป้าย",
                           "SEARCH LOST": "วางรถกลับบนเส้นและลดความเร็วทางโค้ง",
+                          "ALIGN POWER": "ทดสอบแรงหมุนอีกครั้ง แล้วตรวจค่ากำลังเลี้ยวและเพดานที่หน้าตามเส้น",
                           "ALIGN LOST": "ตรวจแนวหลังเลี้ยวและความเร็วหมุน",
                           "CHECK ROAD": "ตรวจเส้นที่ทางแยก",
                           "TURN LOST": "หาเส้นใหม่ไม่เจอ ลองลดความเร็วหมุนและตรวจเวลาเข้าจุดตัด",
@@ -148,7 +149,10 @@ def readiness(panel):
             floor = max([d.values.get(k, 0) for k in ("left","right","launch")])
             if floor > round(100*min(panel.settings["park_speed"], d.ceiling)):
                 check("เข้าจอด", "ต่ำกว่าแรงขั้นต่ำ {}% ลองฝึกจอด".format(floor), "warn")
-            if d.search and not d.search_power(panel.settings["turn_speed"]):
+            turn_limit = min(.28, panel.settings["turn_speed"]) if d.profile == "demo" else panel.settings["turn_speed"]
+            if "pivot" in d.values and not d.search_power(turn_limit):
+                check("จัดแนว", "แรงหมุนเกินเพดาน รถจะหยุดเมื่อจำเป็นต้องปรับแนว", "warn")
+            elif d.search and not d.search_power(turn_limit):
                 check("ค้นหาเส้น", "กำลังหมุนเกินเพดาน รถจะหยุดเมื่อหลุดเส้น", "warn")
     if panel.practice == "route" and panel.ctx.clock() >= panel.driving.route_until:
         check("เส้นทาง", "ยืนยันเส้นทางก่อนเริ่ม", "bad")
