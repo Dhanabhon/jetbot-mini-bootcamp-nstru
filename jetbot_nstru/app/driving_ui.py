@@ -148,8 +148,8 @@ function drivingShow(s,locked){
   $("drive_staff").hidden=!staff;
   $("drive_modes").hidden=team||(staff&&!lessonKey);
   $("drive_score").hidden=!s.classroom;
-  $("drive_score").textContent=s.eligible?(s.simulator?"จำลองรอบแข่งขัน · AI":"รอบแข่งขัน · AI"):
-    (team&&s.practice==="full"&&!s.watch_only?"รอบซ้อม · ไม่นับคะแนน เลือก AI ในหน้าสอน AI เพื่อแข่ง":"รอบซ้อม · ไม่นับคะแนน");
+  $("drive_score").textContent=s.rehearsal?"ซ้อมเต็มสนาม ไม่นับคะแนน":s.eligible?(s.simulator?"จำลองรอบแข่งขัน · AI":"รอบแข่งขัน · AI"):
+    (team&&s.practice==="full"&&!s.watch_only?"ยังไม่พร้อมแข่ง เลือก AI ในหน้าสอน AI หรือเลือกซ้อมเต็มสนาม":"รอบซ้อม · ไม่นับคะแนน");
   $("drive_status").textContent="เพดานกำลัง "+d.ceiling+"% · ปรับได้ที่ตามเส้น";
   const routeOption=$("mission_practice").querySelector('option[value="route"]');
   if(routeOption)routeOption.disabled=routeOption.hidden=team||!lessonKey;

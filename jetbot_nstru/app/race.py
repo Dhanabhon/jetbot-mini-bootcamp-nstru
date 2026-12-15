@@ -155,6 +155,19 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
 
     def _pause(self, why):
         self.running, self.paused = False, True
+        self.resume_sign = None
+        if self.run_state.mode in ("PARK_APPROACH", "PARK_OFFSET"):
+            self.parking = True
+        if self.studio and self.practice == "full":
+            if self.parking:
+                why += " วางบนเส้นตรงหลังแยก P ก่อนถึง T"
+            elif self.run_state.mode == "FOLLOW" and self.run_state.pending:
+                self.resume_sign = self.run_state
+                why += " วางก่อนแยกเดิม หากพักนานให้เริ่มก่อนป้าย"
+            elif self.run_state.mode in ("THINK", "FAILED", "STOP_WAIT"):
+                why += " วางก่อนป้ายเพื่ออ่านใหม่"
+            elif self.run_state.mode in ("CROSS", "TURN_LEFT", "TURN_RIGHT", "ALIGN"):
+                why += " จัดรถให้ตรงบนเส้นทางออกของแยก"
         self.replacements += 1
         self._event("PAUSE", why)
         self.message = "{}: วางรถใหม่ครั้งที่ {} · เวลายังเดิน · กด KEY1 วิ่งต่อ".format(why, self.replacements)
@@ -162,7 +175,14 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self._oled = "PAUSE {}".format(self.replacements)
 
     def _resume(self, now):
-        self.run_state = MissionState(mode="PARK_APPROACH") if self.practice == "park" else MissionState()
+        self.run_state = MissionState()
+        if self.practice == "park" or (self.studio and self.parking):
+            self.run_state = MissionState(mode="PARK_APPROACH")
+        elif self.resume_sign and now < self.resume_sign.pending_until:
+            self.run_state = MissionState(pending=self.resume_sign.pending,
+                                          pending_until=self.resume_sign.pending_until,
+                                          remembered=self.resume_sign.remembered)
+        self.resume_sign = None
         self._event("RESUME", None)
         self.voter.reset()
         self.marker = Marker()

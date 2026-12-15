@@ -103,7 +103,8 @@ LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
   </section>
   <section class="card bar" aria-label="สถานะ">
     <p id="status" aria-live="polite">กำลังเชื่อมต่อหุ่นยนต์…</p>
-    <div class="chips"><span id="c_mode">—</span><span id="c_conn">—</span><span id="c_batt">แบต —</span><span>≤ 90 วิ / รอบ</span></div>
+    <div id="c_progress"></div>
+    <div class="chips"><span id="c_mode">—</span><span id="c_conn">—</span><span id="c_batt">แบต —</span><span id="c_limit">≤ 90 วิ / รอบ</span></div>
   </section>
 </div>
 <script>
@@ -139,6 +140,11 @@ function render(s) {
   $("status").textContent = describe(m);
   if (!m) { $("c_mode").textContent = "ไม่มีภารกิจ"; return; }
   $("c_mode").textContent = (m.watch_only ? "ดูอย่างเดียว (มอเตอร์ไม่หมุน)" : "วิ่งจริง") + " · " + m.mode;
+  $("c_limit").hidden=!!m.classroom;
+  const names={LEFT:"ซ้าย",RIGHT:"ขวา",PARKING:"เข้าจอด",STOP:"หยุดแล้วตรง"};
+  $("c_progress").textContent=m.classroom?
+    "คำสั่งที่แยก "+(m.junctions.map((x,i)=>(i+1)+" "+(names[x]||x)).join(" / ")||"รอแยกแรก")+
+    "   วางใหม่ "+m.replacements+" ครั้ง"+(m.mode==="DONE"?"   จอดแล้ว":""):"";
   if (m.running && !running) shown = 0;  // a new run
   running = m.running;
   base = m.running || !m.result ? m.elapsed : m.result.elapsed;

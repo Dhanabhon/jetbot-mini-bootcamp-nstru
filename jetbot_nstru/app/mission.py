@@ -117,6 +117,7 @@ def _clamp(key, value):
 
 class MissionPanel(Panel):
     classroom = None
+    rehearsal = False
     practices = PRACTICE
     simulator = False
     studio = False
@@ -146,6 +147,7 @@ class MissionPanel(Panel):
 """ + driving_ui.CONTROLS + """
 """ + race_ui.CHECKS + """
 <div class="row2"><button class="go" id="mission_start">Start</button><button class="halt" id="mission_stop">Stop (Space)</button></div>
+<div id="race_path" hidden><strong id="race_count"></strong><p id="race_actions"></p></div>
 <p class="big" id="mission_time" aria-label="เวลาที่วิ่ง">0.0 s</p>
 <table id="mission_monitor">
   <tr><td>สถานะ</td><td><b id="mission_mode">-</b></td></tr>
@@ -187,7 +189,14 @@ panels.mission = {body:missionBody,show(s) {
   $("mission_time").textContent = s.elapsed.toFixed(1) + " s";
   const m=s.monitor||{}, locked=s.running||s.paused||s.armed;
   drivingShow(s,locked);
-  $("mission_practice").value=s.practice;
+  const task=$("mission_practice");
+  if(s.classroom){
+    task.options[0].textContent=s.driving.profile==="nstru"?"แข่งเต็มสนาม (AI)":"สาธิตเต็มสนาม";
+  }
+  if(s.classroom&&!task.querySelector('[value="rehearsal"]')){
+    task.add(new Option("ซ้อมเต็มสนาม (ไม่นับคะแนน)","rehearsal"),1);
+  }
+  task.value=s.rehearsal?"rehearsal":s.practice;
   $("mission_task").textContent=raceTasks[s.practice]+(s.practice==="full"?"":" (ไม่นับคะแนน)");
   $("mission_mode").textContent=s.paused?"พักรอวางรถ":s.armed?"รอกด KEY1":!s.running&&!s.result?(s.checks.some(c=>c[2]==="bad")?"รอตรวจระบบ":"พร้อม"):raceLabels[s.mode]||s.mode;
   $("mission_reader").textContent=s.practice==="route"?"เส้นทางวิทยากร":s.practice==="calibrate"?"ปิดระหว่างทดสอบ":(m.reader||"classic").toUpperCase()+(m.slot?" ช่อง "+m.slot:"");
@@ -378,6 +387,18 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.last_reason = detail
         self.run_state, command = fsm.step(previous, observation, now, self.cfg)
         mode = self.run_state.mode
+        if mode in (PARK_APPROACH, fsm.PARK_OFFSET):
+            self.parking = True
+        if mode == fsm.SEARCH and command.kind == "drive":
+            power = self.driving.search_power(self.cfg.turn_speed)
+            # Keep the angular impulse bounded when a car needs a stronger pulse.
+            duration = min(.5, .09 / power) if power else 0.
+            if now - self.run_state.entered_at >= .25 + duration:
+                self.run_state = self.run_state._replace(mode=fsm.FAILED)
+                mode, command = fsm.FAILED, fsm.Command("stop", display="SEARCH LOST")
+            else:
+                p = self.run_state.side * power
+                command = fsm.Command("drive", p, -p)
         if previous.mode == FOLLOW and previous.pending and not self.run_state.pending and mode == FOLLOW:
             self._event("EXPIRED", previous.pending + " หมดอายุ")
         if task == "route" and mode == fsm.THINK and previous.mode != mode:
@@ -387,6 +408,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         if mode != previous.mode or command.display is not None:
             self._event(mode, command.display)
             if mode == fsm.CROSS:
+                action = "STOP" if previous.mode == STOP_WAIT else self.run_state.after_cross or "ตรงไป"
+                self.junctions.append(action)
                 self._event("GO", self.run_state.after_cross or "ตรงไป")
                 if task == "route":
                     self.driving.index += 1
@@ -401,6 +424,8 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.steer = self.pid.update(line_result.error, dt)
         speed = speed_for_error(observation.error, *self.speeds)
         limit = self.driving.ceiling
+        if command.kind == "drive":
+            limit = min(limit, max(abs(command.left), abs(command.right)))
         if mode == FOLLOW:
             # Begin slowing on the first candidate, before majority voting.
             if self.monitor["sign"] or self.monitor["candidate"] or self.run_state.pending:
@@ -412,7 +437,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         if mode in (PARK_APPROACH, fsm.PARK_OFFSET):
             if mode == PARK_APPROACH and command.kind == "follow" and observation.heading is not None:
                 self.steer += .25*observation.heading
-            limit = min(limit, self.cfg.park_speed)
+            limit = min(limit, self.cfg.park_speed, self.settings["park_speed"])
             speed = limit
             self.steer = min(speed, max(-speed, self.steer))
         motors = motors_for(command, self.steer, speed, self.ctx.trim)
@@ -466,6 +491,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.run_state = MissionState()
         self.events = []
         self.scored = False
+        self.parking = False
+        self.junctions = []
         self.driving.reset()
         self.review = RunReview()
         self.marker = Marker()
@@ -474,17 +501,24 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.elapsed, self.steer, self.voltage = 0.0, 0.0, None
         self.pid, self.cfg, self.speeds = None, None, None
 
+    def needs_ai(self):
+        return bool(self.classroom and self.classroom.app.teacher and self.practice == "full"
+                    and not self.rehearsal and not self.watch_only and self.driving.profile == "nstru"
+                    and not self._eligible())
+
     def _eligible(self):
         if not self.classroom:
             return True
         teacher = self.classroom.app.teacher
-        return bool(self.practice == "full" and self.driving.profile == "nstru" and
+        return bool(not self.rehearsal and self.practice == "full" and self.driving.profile == "nstru" and
                     not self.watch_only and teacher and teacher.mode == "ai" and
                     teacher.active in teacher.models and self.detector == teacher.detect)
 
     def _start(self):
         if self.running:
             return
+        if self.needs_ai():
+            raise ValueError("ไปหน้าสอน AI ทดสอบและเลือก AI หรือเลือกซ้อมเต็มสนาม")
         if self.practice == "route":
             if self.ctx.clock() >= self.driving.route_until:
                 raise ValueError("กรุณายืนยันเส้นทางสาธิตก่อนเริ่ม")
@@ -525,6 +559,9 @@ $("mission_save").addEventListener("click", () => act("save"));
 
     def _finish(self, message, finished):
         self.running = False
+        if (self.classroom and self.classroom.sets and self.practice == "full" and
+                self.driving.profile == "nstru" and not self.watch_only and self.started is not None):
+            self.classroom.sets.record(self.elapsed, finished, getattr(self, "replacements", 0), self.scored)
         self._event("FINISH" if finished else "STOP", message)
         if self.practice != "full" or (self.classroom and not getattr(self, "scored", False)):
             if self.practice == "full":
@@ -561,11 +598,15 @@ $("mission_save").addEventListener("click", () => act("save"));
             raise ValueError("หยุดรถหรือยกเลิกการเตรียมก่อนปรับค่า")
         for key, value in data.items():
             if key == "practice":
+                rehearsal = bool(self.classroom and value == "rehearsal")
+                if rehearsal:
+                    value = "full"
                 if value not in self.practices:
                     raise ValueError("ไม่พบแบบฝึก")
                 self.driving.route_until = 0
                 self.driving.trial = None
                 self.practice = value
+                self.rehearsal = rehearsal
                 if value in ("route", "calibrate") and self.driving.profile != "nstru":
                     self.driving.profile = "demo"
                     self.driving.search = False
@@ -606,8 +647,9 @@ $("mission_save").addEventListener("click", () => act("save"));
         events = ["{:5.1f}s  {:14s} {}".format(t, mode, display or "") for t, mode, display in (self.events[-SHOWN_EVENTS:] if self.running else self.events[-200:]) if mode != "TUNING"]
         idle = not (self.running or getattr(self, "paused", False) or getattr(self, "armed", False))
         photos = [(n, meta["title"]) for n, meta, _ in self.review.photos] if idle else []
-        return dict(self.settings, classroom=bool(self.classroom), eligible=self._eligible(),
-                    scored=self.scored, driving=self.driving.snapshot(), simulator=self.simulator,
+        sets = self.classroom.sets if self.classroom else None
+        return dict(self.settings, presets=sets.summary() if sets and idle else [], classroom=bool(self.classroom), eligible=self._eligible(),
+                    scored=self.scored, rehearsal=self.rehearsal, junctions=self.junctions[:], driving=self.driving.snapshot(), simulator=self.simulator,
                     checks=readiness(self) if idle else [], photos=photos,
                     tips=self.review.tips if idle else [], monitor=self.monitor, practice=self.practice, running=self.running, watch_only=self.watch_only, compensate=self.compensate,
                     mode=self.run_state.mode, pending=self.run_state.pending, elapsed=round(self.elapsed, 1),

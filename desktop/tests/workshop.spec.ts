@@ -53,7 +53,7 @@ test("race practice shows decisions and stops without recording a score", async 
   await page.locator('button[data-panel="mission"]').click();
   await expect(page.locator("#mission_key")).toContainText("Space");
   const task = page.locator("#mission_practice");
-  await expect(page.locator("#race_summary")).toContainText("พร้อม");
+  await expect(page.locator("#race_summary")).toContainText("AI");
   await task.selectOption("nstru");
   await expect(page.locator("#mission_task")).toContainText("NSTRU");
   await task.selectOption("left");
@@ -170,4 +170,25 @@ test("demo driver, wheel trials, parking and preset route", async ({page}) => {
   await page.keyboard.press("Space");
   await expect(page.locator("#mission_stop")).toBeDisabled();
   expect(errors).toEqual([]);
+});
+
+test("NSTRU team presets, comparison and rehearsal", async ({page}) => {
+  await page.goto("http://127.0.0.1:18082", {waitUntil:"domcontentloaded"});
+  await page.locator('button[data-panel="mission"]').click();
+  await page.locator("#mission_practice").selectOption("full");
+  await expect(page.locator("#mission_start")).toBeDisabled();
+  await page.locator("#mission_practice").selectOption("rehearsal");
+  await expect(page.locator("#mission_start")).toBeEnabled();
+  await page.locator("#race_sets summary").click();
+  await page.locator("#race_name").fill("เข้าโค้ง");
+  await page.locator("#race_store").click();
+  await page.locator("#race_yes").click();
+  await expect(page.locator("#race_rows")).toContainText("เข้าโค้ง");
+  await page.locator("#race_load").click();
+  await page.locator("#race_yes").click();
+  await expect(page.locator("#race_note")).toContainText("เรียกใช้แล้ว");
+  await page.locator("#mission_start").click();
+  await expect(page.locator("#race_actions")).toContainText("ตรงไป",{timeout:9000});
+  await page.keyboard.press("Space");
+  await expect(page.locator("#race_rows")).toContainText("ไม่จบ");
 });

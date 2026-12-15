@@ -4,6 +4,7 @@ import hmac
 import secrets
 
 from .core import PID_DEFAULTS
+from .presets import Presets
 from .mission import LIMITS, MissionConfig
 from ..line import LineConfig
 from ..pid import MotorTrim
@@ -23,6 +24,7 @@ def verify(password):
 class Classroom:
     def __init__(self, app, race):
         self.app, self.race = app, race
+        self.sets = Presets(app, race) if app.teacher is not None else None
         self.failures = self.retry = 0
         self.lock()
 
@@ -63,6 +65,11 @@ class Classroom:
         if not path.startswith("/mission/") or self.app.active != "mission":
             return
         now = self.app._clock()
+        if path == "/mission/preset":
+            if not self.sets or self.busy() or self.token:
+                raise ValueError("หยุดรถและกลับโหมด NSTRU ก่อนจัดการชุด")
+            self.sets.handle(data)
+            return r.state()
         if path in ("/mission/unlock", "/mission/lock", "/mission/defaults"):
             if self.busy():
                 raise ValueError("หยุดรถและยกเลิกการเตรียมก่อน")
@@ -96,6 +103,8 @@ class Classroom:
 
     def defaults(self):
         r, ctx = self.race, self.app.ctx
+        if self.sets:
+            self.sets.selected = None
         line = LineConfig()
         pid = dict(PID_DEFAULTS, max_speed=.35)
         cfg = MissionConfig()
@@ -128,5 +137,5 @@ class Classroom:
         r.settings, r.compensate, r.watch_only = settings, True, False
         r.driving.values = {}
         r.driving.trial_settings("left", 15)
-        r.practice = "full"
+        r.practice, r.rehearsal = "full", False
         r.message, r.level = "คืนค่าจูน NSTRU แล้ว เลือกโมเดลอีกครั้งก่อนแข่ง", "ok"

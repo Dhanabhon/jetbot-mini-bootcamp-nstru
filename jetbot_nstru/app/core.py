@@ -199,9 +199,12 @@ class App:
             connected = self._clock() - self._last_seen <= HEARTBEAT_TIMEOUT
         mission = self.panels.get("mission")
         ctx = self.ctx
+        state = mission.state() if mission is not None else None
+        if state:
+            state.pop("presets", None)
         return {"active": self.panels[active].title, "connected": connected,
                 "battery": ctx.battery() if ctx is not None else None, "oled": ctx.oled_text if ctx is not None else "",
-                "mission": mission.state() if mission is not None else None}
+                "mission": state}
 
     def _reply(self, name):
         battery = self.ctx.battery() if self.ctx is not None else None

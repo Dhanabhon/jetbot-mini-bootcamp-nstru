@@ -87,8 +87,8 @@ def test_calibration_needs_key_and_explicit_confirmation(tmp_path, stage, expect
 
 def test_calibrated_power_never_exceeds_ceiling():
     d = Driving(Context({"max_speed":.24, "motor_calibration":{"launch":23, "left":19, "right":21}}), True)
-    assert d.apply((.12,.14),.18,0) == (.23,.23)
-    assert d.apply((0.,.14),.18,.5) == (0.,.21)
+    assert d.apply((.12,.14),.18,0) == (.18,.18)
+    assert d.apply((0.,.14),.18,.5) == (0.,.18)
     assert d.apply((.44,.46),.24,1) == (.24,.24)
 
 

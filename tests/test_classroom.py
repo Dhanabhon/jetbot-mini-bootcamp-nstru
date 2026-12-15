@@ -37,6 +37,7 @@ def test_team_policy_and_tunable_power(lesson):
         assert r.driving.apply((1., -.2), maximum, 0)[0] == maximum
     app.handle("/select", {"panel":"mission"})
     app.handle("/mission/set", dict(turn_speed=.42, turn_confirm=5, approach_speed=.21))
+    app.handle("/mission/set", {"practice":"rehearsal"})
     app.handle("/mission/start", {})
     assert r.cfg.demo and r.cfg.search and r.cfg.align and r.cfg.think == .5
     assert r.cfg.sign_timeout == 7 and r.cfg.turn_speed == .42 and r.cfg.turn_confirm == 5
@@ -77,6 +78,11 @@ def test_score_log_and_reset(lesson, tmp_path):
         t.preview, t.scores, t.last = 1, [1.], 0.
         app.handle("/signs/deploy", dict(mode=mode))
         app.handle("/select", {"panel":"mission"})
+        app.handle("/mission/set", {"practice":"full"})
+        if mode != "ai":
+            with pytest.raises(ValueError):
+                app.handle("/mission/start", {})
+        app.handle("/mission/set", {"practice":"full" if mode=="ai" else "rehearsal"})
         app.handle("/mission/start", {})
         r.started = 0.
         r._finish("test", True)
@@ -112,3 +118,111 @@ def test_expiry_cancels_armed_robot(tmp_path, monkeypatch):
     now[0] = 301
     app.handle("/ping", {})
     assert not r.armed and not r.running and r.driving.profile == "nstru"
+
+
+def test_whole_car_sets_restore_compare_and_preserve_policy(lesson):
+    import numpy as np
+    app, r, _ = lesson
+    t = app.teacher
+    t.models[1] = {"weights":np.ones((2, 2)), "center":np.ones(2)}
+    t.mode, t.active, t.applied_votes = "ai", 1, 3
+    r.detector = t.detect
+    r.driving.values = {"left":24, "pivot":22}
+    r.settings["park_speed"] = .15
+    app.ctx.pid["max_speed"] = .59
+    app.ctx.trim = app.ctx.trim._replace(left_gain=.89)
+    app.ctx.line = app.ctx.line._replace(roi_top=.63)
+    save = dict(action="save", slot=1, name="ช้า")
+    load = dict(action="load", slot=1, confirm=True)
+    app.handle("/mission/preset", save)
+    with pytest.raises(ValueError):
+        app.handle("/mission/preset", save)
+    assert "presets" not in app.live()["mission"]
+    app.handle("/mission/defaults", {"confirm":True})
+    app.handle("/mission/preset", load)
+    assert t.active == 1 and t.mode == "ai" and r.voter.min_votes == 3
+    assert app.ctx.trim.left_gain == .89 and app.ctx.line.roi_top == .63
+    assert app.panels["pid"].driver.settings["max_speed"] == .59
+    assert r.settings["park_speed"] == .15 and r.driving.values["left"] == 24
+    assert r.driving.profile=="nstru" and not r.running and r.camera_at is None
+    assert any(k=="เข้าจอด" and level=="warn" for k,_,level in r.state()["checks"])
+    app.handle("/mission/start", {})
+    with pytest.raises(ValueError):
+        app.handle("/mission/preset", load)
+    r.started, r.elapsed = 0., 18.
+    r._finish("done", True)
+    assert r.state()["presets"][0]["last"]["time"] == 18.
+    t.models[1]["weights"][0,0] = .1
+    r.settings["park_speed"] = .28
+    with pytest.raises(ValueError):
+        app.handle("/mission/preset", load)
+    assert r.settings["park_speed"] == .28
+
+
+def test_search_and_parking_caps(lesson):
+    from jetbot_nstru import fsm
+    from test_app import BLANK
+    app, r, _ = lesson
+    app.handle("/mission/set", {"practice":"park", "park_speed":.15})
+    r.driving.values = dict(left=24,right=24,pivot=26,launch=30)
+    app.handle("/mission/start", {})
+    _, motors = r.step(line_frame(), 1., 20)
+    assert motors == (.15,.15)
+    r.run_state = fsm.MissionState(mode=fsm.SEARCH, entered_at=1., side=1)
+    assert r.step(BLANK,1.1,20)[1] is None
+    assert r.step(BLANK,1.3,20)[1] == (.26,-.26)
+    assert r.step(BLANK,1.63,20)[1] is None
+    assert not r.running
+    assert r.driving.search_power(.20) == 0
+
+
+def test_pause_preserves_fresh_sign_and_parking_only(tmp_path):
+    from test_race_course import make_panel
+    from jetbot_nstru import fsm
+    r, _ = make_panel(tmp_path, "full")
+    r.run_state = fsm.MissionState(pending="LEFT", pending_until=4., remembered=1.)
+    r._pause("test")
+    r._resume(2.)
+    assert r.run_state.pending == "LEFT" and r.run_state.pending_until == 4.
+    r._pause("test")
+    r._resume(5.)
+    assert not r.run_state.pending
+    r.run_state = fsm.MissionState(mode=fsm.PARK_OFFSET, count=3)
+    r._pause("test")
+    r._resume(6.)
+    assert r.run_state.mode == fsm.PARK_APPROACH and not r.run_state.count
+    assert r.step(line_frame(), 6.1, 20)[1] is not None
+
+
+def test_train_then_complete_scored_ai_course(tmp_path):
+    """End-to-end synthetic signs using the desktop demo feature extractor."""
+    import threading
+    import cv2
+    from studio_demo import Course, draw_sign
+    from jetbot_nstru import sign_learning as ml
+
+    ctx = Context({}, battery=lambda: 12.)
+    race = DemoRace(ctx, key=False, log_path=str(tmp_path/"race.csv"))
+    teacher = Teacher(ctx, tmp_path, True)
+    app = Workshop([race, Tuning(ctx), teacher], ctx)
+    for label in ml.NAMES:
+        (tmp_path/label).mkdir(exist_ok=True)
+        for i in range(40):
+            frame = Course("full").frame(0.)
+            draw_sign(frame, label, i*.23)
+            assert cv2.imwrite(str(tmp_path/label/("%02d.jpg" % i)), frame)
+    teacher.models[1] = ml.fit(tmp_path, teacher.features, 30, 1.5, True, threading.Event(), lambda _: None)
+    teacher.handle("/preview", dict(slot=1))
+    teacher.step(Course("full").frame(0.), ctx.clock(), 20)
+    teacher.handle("/deploy", dict(mode="ai"))
+    app.handle("/mission/start", {})
+    course = Course("full")
+    for i in range(800):
+        now = i/20.
+        _, motors = app.step(course.frame(now), now, 20)
+        course.advance(motors, .05)
+        if not race.running:
+            break
+    assert race.scored and race.result["finished"] and motors is None
+    assert race.junctions == ["ตรงไป", "LEFT", "ตรงไป", "RIGHT", "STOP", "PARKING"]
+    assert (tmp_path/"race.csv").exists()

@@ -102,18 +102,22 @@ class Driving:
         p = self.power/100.
         return {"left": (p, 0.), "right": (0., p), "launch": (p, p), "pivot": (-p, p)}[self.stage]
 
+    def search_power(self, turn_speed):
+        # The calibrated pivot is measured with both wheels on the floor.
+        need = self.values.get("pivot", 18) / 100.
+        return need if need <= min(turn_speed, self.ceiling) else 0.
+
     def apply(self, motors, limit, now):
         if not motors:
             self.launch_at = None
             return None
+        limit = min(limit, self.ceiling)
         if self.values and self.profile in ("demo", "nstru"):
             pivot = motors[0]*motors[1] < 0
             if self.launch_at is None or pivot:
                 self.launch_at = now
             floor = self.values.get("pivot" if pivot else "launch", 0) if pivot or now-self.launch_at < .25 else 0
             # Never raise the outside ceiling, turn a stopped wheel on or reverse a wheel.
-            limit = min(self.ceiling, max(limit, max(floor, self.values.get("left", 0),
-                                                      self.values.get("right", 0))/100.))
             adjusted = []
             for value, wheel in zip(motors, STAGES):
                 minimum = max(floor, self.values.get(wheel, 0))/100.

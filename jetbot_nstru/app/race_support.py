@@ -61,7 +61,7 @@ class RunReview:
             if self.last_side and self.last_side != side:
                 self.swings.append(t)
                 if len(self.swings) == 4 and t-self.swings[0] < 3:
-                    self.tip("รถส่ายหลายครั้ง ลองลด Kp ทีละน้อยแล้วฝึกตามเส้น")
+                    self.tip("รถส่ายหลายครั้ง ลองลด Kp ทีละ 0.01 หรือเพิ่ม Kd ทีละ 0.005 แล้วลองใหม่")
             self.last_side = side
         if m["reason"]:
             self.tip("มีป้ายที่ไม่ผ่านเกณฑ์ ตรวจแสง ระยะป้าย และภาพฝึกในหน้าสอน AI")
@@ -76,12 +76,16 @@ class RunReview:
         for _, event, text in events:
             if event == "EXPIRED":
                 self.tip("ป้ายหมดอายุก่อนถึงแยก ตรวจตำแหน่งจุดเขียวและเวลาจำป้าย")
-            if event == "LOST":
+            if event == "LOST" and previous.mode != "FOLLOW":
                 self.tip("เส้นหาย ลองลดความเร็วและตรวจกรอบภาพในหน้ามองเส้น")
+            if event == "LOST" and previous.mode == "FOLLOW":
+                self.tip("หลุดเส้น ลองลดเพดานกำลังทีละ 5% แล้วทดสอบโค้งเดิม")
+            if event == "DONE" and text == "PARKED":
+                self.tip("ตรวจล้อที่เส้น T ถ้าเลยเส้น ลดเวลาขยับต่อทีละ 0.05 วินาที หรือปรับลดกำลังจอด")
             if event == "STALL":
                 self.tip("ตรวจแรงออกตัวและทดสอบล้อ หากพื้นเรียบมาก ภาพอาจคล้ายเดิมแม้รถขยับ")
             if event == "FAILED":
-                self.tip({"SIGN CONFLICT": "ตรวจว่าเห็นป้ายหลายอันพร้อมกันหรือไม่",
+                self.tip({"SIGN CONFLICT": "ตรวจว่ามีหลายป้ายในภาพหรือไม่ เพิ่มภาพฝึกจากมุมที่อ่านผิด",
                           "SIGN TIME": "ตรวจจุดเขียวและระยะห่างจากป้าย",
                           "SEARCH LOST": "วางรถกลับบนเส้นและลดความเร็วทางโค้ง",
                           "ALIGN LOST": "ตรวจแนวหลังเลี้ยวและความเร็วหมุน",
@@ -130,6 +134,22 @@ def readiness(panel):
         check("อ่านป้าย", "อ่านภาพไม่ได้ ตรวจโมเดล", "bad")
     else:
         check("อ่านป้าย", m.get("reader", "classic").upper() + (" #{}".format(m["slot"]) if m.get("slot") else ""))
+    if panel.classroom:
+        d = panel.driving
+        check("รูปแบบ", "NSTRU" if d.profile == "nstru" else "วิทยากร ไม่นับคะแนน")
+        if panel.needs_ai():
+            check("AI", "ทดสอบและเลือก AI ที่หน้าสอน AI หรือเลือกซ้อมเต็มสนาม", "bad")
+        elif panel._eligible():
+            check("AI", "เลือกโมเดลช่อง {}".format(panel.classroom.app.teacher.active))
+        if d.profile in ("nstru", "demo") and panel.practice not in ("sign", "calibrate"):
+            missing = 4 - len(d.values)
+            check("สอบเทียบ", "เหลือ {} ขั้น".format(missing) if missing else "ครบ 4 ขั้น",
+                  "warn" if missing else "ok")
+            floor = max([d.values.get(k, 0) for k in ("left","right","launch")])
+            if floor > round(100*min(panel.settings["park_speed"], d.ceiling)):
+                check("เข้าจอด", "ต่ำกว่าแรงขั้นต่ำ {}% ลองฝึกจอด".format(floor), "warn")
+            if d.search and not d.search_power(panel.settings["turn_speed"]):
+                check("ค้นหาเส้น", "กำลังหมุนเกินเพดาน รถจะหยุดเมื่อหลุดเส้น", "warn")
     if panel.practice == "route" and panel.ctx.clock() >= panel.driving.route_until:
         check("เส้นทาง", "ยืนยันเส้นทางก่อนเริ่ม", "bad")
     if panel.practice == "calibrate":
