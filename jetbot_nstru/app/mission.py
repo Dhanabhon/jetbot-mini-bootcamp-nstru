@@ -395,6 +395,20 @@ $("mission_save").addEventListener("click", () => act("save"));
                 and observation.green_bottom >= self.cfg.green_trigger):
             action = self.driving.route[self.driving.index]
             observation = observation._replace(sign=action)
+        # Do not vote again for the same physical sign still in view.
+        if self.consumed_sign:
+            if self.monitor["sign"] != self.consumed_sign:
+                self.consumed_sign = None
+            else:
+                self.voter.reset()
+                observation = observation._replace(sign=None)
+        if self.expired_sign and previous.mode == FOLLOW:
+            if observation.sign == self.expired_sign:
+                self.expired_sign = None
+                self.message = "ยืนยันป้ายใหม่แล้ว"
+            elif observation.sign or (ready and observation.green_bottom >= self.cfg.green_trigger):
+                self._fault("ยังไม่ได้ยืนยันป้าย {} วางรถก่อนป้ายเพื่ออ่านใหม่".format(self.expired_sign))
+                return fsm.Command("stop"), None
         detail = self.monitor.get("reason", "")
         if detail and detail != self.last_reason:
             self._event("SKIP", "{} {}% {}".format(self.monitor["sign"], self.monitor["confidence"], detail))
@@ -422,6 +436,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         if mode != previous.mode or command.display is not None:
             self._event(mode, command.display)
             if mode == fsm.CROSS:
+                self.consumed_sign = self.run_state.pending
                 action = "STOP" if previous.mode == STOP_WAIT else self.run_state.after_cross or "ตรงไป"
                 self.junctions.append(action)
                 self._event("GO", self.run_state.after_cross or "ตรงไป")
@@ -431,7 +446,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         recovering = (fsm.SEARCH, fsm.ALIGN)
         checking = (previous.mode in recovering and mode in recovering and
                     self.run_state.pending and not self.run_state.turn_direction)
-        if not checking and (self.run_state.locked or mode not in (FOLLOW, fsm.THINK)
+        blocked = self.run_state.locked and not (self.cfg.demo and self.run_state.count > 0)
+        if not checking and (blocked or mode not in (FOLLOW, fsm.THINK)
                              or previous.mode not in (FOLLOW, fsm.THINK)):
             self.voter.reset()
         if mode != FOLLOW or self.run_state.locked:
@@ -516,6 +532,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.events = []
         self.scored = False
         self.parking = False
+        self.expired_sign = self.consumed_sign = None
         self.junctions = []
         self.driving.reset()
         self.review = RunReview()

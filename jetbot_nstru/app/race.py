@@ -34,6 +34,11 @@ class KeyPresses:
         self._since = None  # when the current accepted press went down
         self._held = False
 
+    def cancel_press(self):
+        # Keep the physical level until release. Resetting the whole reader
+        # would interpret another held frame as a new down edge.
+        self._since = None
+
     def update(self, down, now):
         """"press" when a short press is let go, "hold" once a press lasts `hold` s, otherwise None.
 
@@ -86,6 +91,7 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self.key = open_key1() if key is None else (key or None)
         self.presses = KeyPresses()
         self.key_run = False  # the current run was started with KEY1
+        self.resume_sign = None
         self.paused = False  # stopped for a re-placement; the clock keeps running
         self.replacements = 0
         self._oled = None  # OLED text to show after this frame, over the FSM's own word
@@ -100,13 +106,20 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
             self.halt("อ่านปุ่ม KEY1 ไม่ได้ ตรวจการเชื่อมต่อ")
             return frame, None
         event = self.presses.update(down, now) if self.key is not None else None
+        with self._lock:
+            if self.paused:
+                self.elapsed = now - self.started
+            if self.paused and self.resume_sign and now >= self.resume_sign.pending_until:
+                label = self.resume_sign.pending
+                self.resume_sign = None
+                self.expired_sign = label
+                self.message = "คำสั่ง {} หมดอายุแล้ว วางรถก่อนป้าย {} เพื่ออ่านใหม่".format(label, label)
+                self._event("EXPIRED", label)
+                self._oled = "READ " + label
         if event == "press":
             self._toggle(now)
         elif event == "hold":
             self._clear()
-        with self._lock:
-            if self.paused:
-                self.elapsed = now - self.started
         picture, motors = super().step(frame, now, fps)
         with self._lock:
             text, self._oled = self._oled, None
@@ -154,6 +167,7 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         super()._start()
 
     def _pause(self, why):
+        self.presses.cancel_press()
         self.running, self.paused = False, True
         self.resume_sign = None
         # P is committed on entry to CROSS, not while it is still a pending sign.
@@ -167,6 +181,8 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
                   not self.run_state.turn_direction and self.run_state.pending):
                 self.resume_sign = self.run_state
                 why += " วางก่อนแยกเดิม หากพักนานให้เริ่มก่อนป้าย"
+            elif self.run_state.locked:
+                why += " วางบนเส้นหลังจุดเขียวเดิม ก่อนถึงป้ายถัดไป"
             elif self.run_state.mode in ("THINK", "FAILED", "STOP_WAIT"):
                 why += " วางก่อนป้ายเพื่ออ่านใหม่"
             elif self.run_state.mode == "ALIGN" and not self.run_state.turn_direction:
@@ -180,13 +196,19 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self._oled = "PAUSE {}".format(self.replacements)
 
     def _resume(self, now):
+        previous = self.run_state
         self.run_state = MissionState()
+        if self.studio and (previous.locked or previous.mode == CROSS or previous.turn_direction):
+            # Re-check the exit lane from scratch after the car was moved.
+            self.run_state = MissionState(locked=True, ignore_until=now + self.cfg.cooldown)
         if self.practice == "park" or (self.studio and self.parking):
             self.run_state = MissionState(mode="PARK_APPROACH")
         elif self.resume_sign and now < self.resume_sign.pending_until:
-            self.run_state = MissionState(pending=self.resume_sign.pending,
-                                          pending_until=self.resume_sign.pending_until,
-                                          remembered=self.resume_sign.remembered)
+            self.run_state = self.run_state._replace(pending=self.resume_sign.pending,
+                                                     pending_until=self.resume_sign.pending_until,
+                                                     remembered=self.resume_sign.remembered)
+        elif self.resume_sign:
+            self.expired_sign = self.resume_sign.pending
         self.resume_sign = None
         self.review.failure = ""
         self._event("RESUME", None)
@@ -198,6 +220,8 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self.running, self.paused = True, False
         self.message, self.level = "วิ่งต่อ (วางรถใหม่ครั้งที่ {})".format(self.replacements), ""
         self._oled = "GO"
+        if self.expired_sign:
+            self.message = "อ่านป้าย {} ใหม่ก่อนถึงจุดเขียว".format(self.expired_sign)
 
     def _fault(self, message):
         self.review.failure = message
@@ -234,6 +258,9 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
             key = "จบภารกิจ {:.1f} วินาที · กดค้าง KEY1 2 วินาทีเพื่อล้างเวลาก่อนรอบใหม่".format(self.result["elapsed"])
         else:
             key = "พร้อม: วางรถที่ START แล้วกด KEY1 (ต้องอยู่แท็บนี้)"
+        if self.paused and self.expired_sign:
+            key = "คำสั่ง {} หมดอายุแล้ว วางรถก่อนป้าย {} แล้วกด KEY1".format(
+                self.expired_sign, self.expired_sign)
         return dict(super()._snapshot(), key=key, paused=self.paused, replacements=self.replacements)
 
 # Tab order for jetbot_race.py: the race tab first, so KEY1 works without opening the page at all.

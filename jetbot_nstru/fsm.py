@@ -143,9 +143,14 @@ def _follow(state, obs, now, cfg):
                         obs.green_bottom < cfg.green_trigger)
             if not distinct:
                 return _enter(state, FAILED, now), Command("stop", display="CHECK GAP")
-        elif n < 2 or (now < state.ignore_until and n < 5):
-            return state._replace(count=n, clear_since=since), _track(obs, cfg)
-        state = state._replace(locked=False, count=0, ignore_until=now)
+        if returning or (n >= 2 and (now >= state.ignore_until or n >= 5)):
+            state = state._replace(locked=False, count=0, ignore_until=now)
+        else:
+            state = state._replace(count=n, clear_since=since)
+            # A confirmed sign can be remembered before the marker lock
+            # releases, but only on the clear exit lane, never on green.
+            if not (cfg.demo and n >= 3 and obs.sign):
+                return state, _track(obs, cfg)
     if state.pending and now >= state.pending_until:
         if cfg.demo:
             return _enter(state, FAILED, now), Command("stop", display="SIGN TIME")
@@ -310,10 +315,11 @@ def step(state: MissionState, obs: Observation, now: float,
         return state, Command("follow")
 
     if state.mode == PARK_OFFSET:
+        # The Studio guard stops the wheels at this deadline between frames.
+        if now >= state.entered_at + cfg.park_offset:
+            return _enter(state, DONE, now), Command("stop", display="PARKED", beep=True)
         if not obs.line_found:
             return _enter(state, FAILED, now), Command("stop", display="LOST")
-        if now-state.entered_at >= cfg.park_offset:
-            return _enter(state, DONE, now), Command("stop", display="PARKED", beep=True)
         return state, Command("drive", cfg.park_speed, cfg.park_speed)
 
     return state, Command("stop")
