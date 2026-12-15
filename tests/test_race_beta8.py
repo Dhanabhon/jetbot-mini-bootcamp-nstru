@@ -56,13 +56,14 @@ def test_visible_sign_immediately_after_cross(tmp_path, label, frames):
 def test_same_sign_in_view_cannot_be_reused(tmp_path):
     panel, _ = start(tmp_path)
     panel.run_state = fsm.MissionState(mode=fsm.CROSS, entered_at=.2, pending="STOP")
-    panel.consumed_sign = "STOP"
+    panel.passed_sign.consume("STOP", None)
     for i in range(20):
         panel.step(sign_frame("stop"), .25+i*.05, 20)
     assert panel.run_state.mode == fsm.FOLLOW and not panel.run_state.pending
-    panel.step(line_frame(), 1.25, 20)
+    for i in range(3):
+        panel.step(line_frame(), 1.25+i*.05, 20)
     for i in range(4):
-        panel.step(sign_frame("stop"), 1.30+i*.05, 20)
+        panel.step(sign_frame("stop"), 1.40+i*.05, 20)
     assert panel.run_state.pending == "STOP"
 
 

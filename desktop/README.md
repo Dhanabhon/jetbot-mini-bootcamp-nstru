@@ -1,30 +1,30 @@
-# JetBot Studio Desktop 0.5.0 Beta 8
+# JetBot Studio Desktop 0.5.0 Beta 9
 
 [เครื่องมือวิทยากรผ่าน SSH](../docs/setup/studio-instructor.md) เปิดจากหน้าหลักได้แม้ Studio บนรถหยุดทำงาน
 
 เริ่มด้วยข้อ 1–3 บน Mac หรือ Windows โดยไม่ต้องเปิดรถ ข้อ 4 เป็นต้นไปใช้รถต้นแบบที่ตั้งค่าตามคู่มือเดิม ยังไม่ควรติดตั้งพร้อมกัน 8 คันจนกว่าจะผ่านทุกข้อ ใช้ชื่อเล่นรถแทนชื่อเด็ก
 
-**โหมดแข่ง 0.5 Beta 8 ต้องอัปเดตบริการบนรถ** ใช้ Universal r12 ตามข้อ 4 เลือก 1 Upgrade จากรุ่น 0.2 หรือ 0.3 หรือ 1 Repair จาก 0.5 Beta 1–7 เพื่อเก็บค่าจูนและสิทธิ์เดิม เมื่อรถบูตแล้วให้โหลดหน้าควบคุมใหม่ Desktop 0.4 ยังเปิดหน้ารถได้ ส่วนสนามจำลองใหม่อยู่ใน Desktop 0.5
+**โหมดแข่ง 0.5 Beta 9 ต้องอัปเดตบริการบนรถ** ใช้ Universal r13 ตามข้อ 4 เลือก 1 Upgrade จากรุ่น 0.2 หรือ 0.3 หรือ 1 Repair จาก 0.5 Beta 1–8 เพื่อเก็บค่าจูนและสิทธิ์เดิม เมื่อรถบูตแล้วให้โหลดหน้าควบคุมใหม่ Desktop 0.4 ยังเปิดหน้ารถได้ ส่วนสนามจำลองใหม่อยู่ใน Desktop 0.5
 
 ชี้เมาส์ค้างหรือกด Tab ไปที่ปุ่มและช่องปรับค่าเพื่ออ่านคำแนะนำ กด Esc เพื่อซ่อน
 
 ## 1. ติดตั้งและเปิดแอปแบบออฟไลน์
 
-ดาวน์โหลดจาก [GitHub Releases](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.8) เลือกไฟล์ใน Assets ตามเครื่อง ปิด Studio รุ่นเดิมก่อนติดตั้ง ตรวจ SHA256SUMS ให้ตรงกับไฟล์ที่ดาวน์โหลดด้วย `Get-FileHash .\ชื่อไฟล์.exe` บน Windows หรือ `shasum -a 256 ชื่อไฟล์.pkg` บน Mac
+ดาวน์โหลดจาก [GitHub Releases](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.9) เลือกไฟล์ใน Assets ตามเครื่อง ปิด Studio รุ่นเดิมก่อนติดตั้ง ตรวจ SHA256SUMS ให้ตรงกับไฟล์ที่ดาวน์โหลดด้วย `Get-FileHash .\ชื่อไฟล์.exe` บน Windows หรือ `shasum -a 256 ชื่อไฟล์.pkg` บน Mac
 
 - **Windows 11 x64** ปิด JetBot Studio ทุกหน้าต่างก่อนอัปเดต ลงทับรุ่น 0.3 หรือ 0.4 ได้ในบัญชีเดิมโดยไม่ต้องถอน เปิดแอปแล้วตรวจเลขรุ่นถัดจากชื่อ JetBot Studio ที่แถบด้านบน สำหรับติดตั้งครั้งแรกให้เปิดไฟล์ลงท้าย `Setup.exe` ในบัญชีที่จะใช้เรียน โปรแกรมติดตั้งใน LocalAppData และสร้างทางลัดบน Desktop กับ Start Menu ถอนผ่าน Installed apps ต้องมี WebView2 Runtime รุ่นทดลองยังไม่มีลายเซ็นผู้เผยแพร่ ให้เจ้าหน้าที่ตรวจนโยบายห้องคอมก่อนใช้งาน
 - **Mac Apple Silicon** เปิดไฟล์ `.pkg` เพื่อติดตั้งใน Applications หรือใช้ `.dmg` แล้วลากแอปไปที่ Applications รุ่นทดลองยังไม่มีใบรับรอง Developer ID และยังไม่ได้ผ่าน Apple notarization
 - **Windows แบบพกพา** แตก ZIP ทั้งโฟลเดอร์ เปิด JetBot-Studio.exe เก็บ WebView2Loader.dll กับโฟลเดอร์ demo-runtime ไว้ข้างตัวโปรแกรม
-- **JetBot** ใช้ [Universal r12 จากรุ่น 0.5 Beta 8](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.8) ตามข้อ 4
+- **JetBot** ใช้ [Universal r13 จากรุ่น 0.5 Beta 9](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.9) ตามข้อ 4
 
 - [ ] เปิดแอปแล้วหน้าหลักต้องเต็มจอทันที กดปุ่มสี่เหลี่ยมขวาบนเพื่อกลับเป็นหน้าต่าง กดซ้ำเพื่อเข้าเต็มจอ ทดสอบอีกครั้งในสนามจำลองและจอผู้ชม แต่ละหน้าต่างควรสลับขนาดได้แยกกัน
 - [ ] ปิดจอผู้ชมด้วย **ปิดหน้านี้ ×** แล้วตรวจว่าหน้าขับยังใช้งานได้ กลับหน้าหลัก กดปิดแอปแล้วเลือก **ยกเลิก** แอปต้องยังเปิดอยู่ เมื่อยืนยัน **ออกจากแอป** ทุกหน้าต่างของ Studio ต้องปิด
 
 - [ ] กด **เปิดสนามจำลอง** ครั้งแรกอาจใช้เวลาหลายวินาที แอปเปิดหน้าขับในหน้าต่างของ Studio ภาพมีคำว่า DEMO ใช้พอร์ต 18080 เฉพาะบนเครื่อง ปิดแอปหลักเพื่อหยุดเดโม
 
-## สาธิต Beta 8
+## สาธิต Beta 9
 
-เปิดหน้าแข่ง ตรวจว่าแสดง NSTRU แล้วซ้อมด้วยสนาม NSTRU ในโปรแกรมจำลองก่อน [วิธีสอบเทียบ การจัดเส้นทางวิทยากร และทดสอบกับรถ 05](../docs/setup/studio-race.md) ใช้เครื่องมือวิทยากรใน Desktop Beta 8 เพื่อออกรหัสเส้นทางบนรถจริง
+เปิดหน้าแข่ง ตรวจว่าแสดง NSTRU แล้วซ้อมด้วยสนาม NSTRU ในโปรแกรมจำลองก่อน [วิธีสอบเทียบ การจัดเส้นทางวิทยากร และทดสอบกับรถ 05](../docs/setup/studio-race.md) ใช้เครื่องมือวิทยากรใน Desktop Beta 9 เพื่อออกรหัสเส้นทางบนรถจริง
 
 ## 2. ทดลองขับและจูน
 
@@ -57,10 +57,10 @@
 
 ### Universal Installer สำหรับรถใหม่ รถ 0.2 และรถ 0.3
 
-คัดลอกไฟล์ `JetBot-Studio-0.5-Robot-Universal-r12.setup.run` ไฟล์เดียวไปที่ Downloads ของรถแต่ละคัน ใช้บัญชี jetson พร้อมสิทธิ์ sudo ใช้ image JetBot Mini ที่มี Python 3, OpenCV, NumPy, ไดรเวอร์หุ่นยนต์ กล้อง OLED และ GPIO พร้อม NetworkManager และ dongle wlan0 ที่รองรับ AP ใช้เลขไม่ซ้ำกัน 01–08 ไม่ต้องใช้อินเทอร์เน็ต
+คัดลอกไฟล์ `JetBot-Studio-0.5-Robot-Universal-r13.setup.run` ไฟล์เดียวไปที่ Downloads ของรถแต่ละคัน ใช้บัญชี jetson พร้อมสิทธิ์ sudo ใช้ image JetBot Mini ที่มี Python 3, OpenCV, NumPy, ไดรเวอร์หุ่นยนต์ กล้อง OLED และ GPIO พร้อม NetworkManager และ dongle wlan0 ที่รองรับ AP ใช้เลขไม่ซ้ำกัน 01–08 ไม่ต้องใช้อินเทอร์เน็ต
 
 ```bash
-bash ~/Downloads/JetBot-Studio-0.5-Robot-Universal-r12.setup.run
+bash ~/Downloads/JetBot-Studio-0.5-Robot-Universal-r13.setup.run
 ```
 
 เพิ่ม `--check` ท้ายคำสั่งเพื่อตรวจอย่างเดียว ใช้เครื่องที่ไว้ใจได้เท่านั้น ก่อนยืนยันให้หยุดรถ ยกล้อ ปิดหน้าควบคุมและบันทึกงาน เพราะระบบจะรีบูตเมื่อสำเร็จ
@@ -85,13 +85,13 @@ bash ~/Downloads/JetBot-Studio-0.5-Robot-Universal-r12.setup.run
 
 ### ทางเลือกสำหรับติดตั้งด้วยตนเองจากไฟล์ tar.gz
 
-ใช้บัญชี jetson นำไฟล์ JetBot-Studio-0.5-Robot-Universal-r12.tar.gz ไปวางในโฟลเดอร์บ้าน ชุดนี้ติดตั้งแยกจาก repo หลัก ใช้ Python, NumPy, OpenCV และไดรเวอร์เดิมบนรถ ถ้ามีโฟลเดอร์รุ่นเดียวกันอยู่แล้วให้เก็บสำเนาก่อน ห้ามแตกทับค่าทดลอง ค่าเริ่มต้นเป็นชุดใหม่ ไม่คัดลอกค่าจูนเดิม
+ใช้บัญชี jetson นำไฟล์ JetBot-Studio-0.5-Robot-Universal-r13.tar.gz ไปวางในโฟลเดอร์บ้าน ชุดนี้ติดตั้งแยกจาก repo หลัก ใช้ Python, NumPy, OpenCV และไดรเวอร์เดิมบนรถ ถ้ามีโฟลเดอร์รุ่นเดียวกันอยู่แล้วให้เก็บสำเนาก่อน ห้ามแตกทับค่าทดลอง ค่าเริ่มต้นเป็นชุดใหม่ ไม่คัดลอกค่าจูนเดิม
 
 **ติดตั้งผ่าน LAN** ใช้กับเครือข่ายที่ไว้ใจได้ เพราะผู้ใช้ในวงเดียวกันเปิดดูภาพได้ ใน SSH ให้รัน `export STUDIO_LAN_IFACE=wlan0` ก่อนขั้น check และ install ในเซสชันเดียวกัน สคริปต์จะตรวจ IPv4 ของอินเทอร์เฟซนั้นโดยไม่เปลี่ยน Wi-Fi หลังติดตั้งเปิด `http://<IPv4 ของรถ>:8080/` ในเบราว์เซอร์ เติม `live` ต่อท้ายสำหรับผู้ชม แอป Desktop 0.3 ยังเชื่อมรถที่ 10.42.0.1 ผ่าน Hotspot
 
 ```bash
 cd /home/jetson
-tar -xzf JetBot-Studio-0.5-Robot-Universal-r12.tar.gz
+tar -xzf JetBot-Studio-0.5-Robot-Universal-r13.tar.gz
 cd jetbot-studio-0.5
 bash deployment/robot/service.sh check
 ```
@@ -169,7 +169,7 @@ journalctl -u jetbot-studio -n 40 --no-pager
 - macOS สร้าง venv ใน desktop/.demo-env ติดตั้ง pyinstaller, numpy, opencv-python-headless แล้วใช้ `bash package-demo.sh` และ `npm run tauri -- build --bundles app --config src-tauri/tauri.demo.conf.json`
 - สร้าง PKG จากแอปที่เซ็นแล้วด้วย `bash macos-installer.sh "/path/to/JetBot Studio.app" /path/to/output`
 - Windows จากเครื่องที่มี Docker ใช้ `bash cross-windows.sh` แล้ว `bash windows-installer.sh /path/to/output` เพื่อสร้าง Setup.exe และ ZIP
-- Linux จากราก repo ใช้ `python deployment/robot/bundle.py JetBot-Studio-0.5-Robot-Universal-r12.tar.gz` สร้างชุดแยกโดยไม่รวมข้อมูลประจำรถ แล้วใช้ `python deployment/robot/installer.py JetBot-Studio-0.5-Robot-Universal-r12.tar.gz` เพื่อสร้างไฟล์ .setup.run
+- Linux จากราก repo ใช้ `python deployment/robot/bundle.py JetBot-Studio-0.5-Robot-Universal-r13.tar.gz` สร้างชุดแยกโดยไม่รวมข้อมูลประจำรถ แล้วใช้ `python deployment/robot/installer.py JetBot-Studio-0.5-Robot-Universal-r13.tar.gz` เพื่อสร้างไฟล์ .setup.run
 
 
 ## ทดสอบเครื่องมือวิทยากรโดยไม่ใช้รถ

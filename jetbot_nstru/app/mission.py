@@ -13,7 +13,7 @@ from ..fsm import DONE, FOLLOW, PARK_APPROACH, STOP_WAIT, MissionConfig, Mission
 from ..line import detect_line, track_shape, lane_heading
 from . import race_ui, driving_ui
 from .driving import Driving, PROFILES
-from .race_support import Marker, RunReview, readiness
+from .race_support import Marker, PassedSign, RunReview, readiness
 from ..params import REPO_ROOT
 from ..pid import PID, battery_scale, mix_motors, speed_for_error
 from ..signs import SignConfig, SignVoter, detect_sign
@@ -201,6 +201,7 @@ panels.mission = {body:missionBody,show(s) {
   task.value=s.rehearsal?"rehearsal":s.practice;
   $("mission_task").textContent=raceTasks[s.practice]+(s.practice==="full"?"":" (ไม่นับคะแนน)");
   $("mission_mode").textContent=s.paused?"พักรอวางรถ":s.armed?"รอกด KEY1":!s.running&&!s.result?(s.checks.some(c=>c[2]==="bad")?"รอตรวจระบบ":"พร้อม"):raceLabels[s.mode]||s.mode;
+  if(s.running && m.waiting_green) $("mission_mode").textContent="หยุดรอยืนยันจุดเขียว";
   $("mission_reader").textContent=s.practice==="route"?"เส้นทางวิทยากร":s.practice==="calibrate"?"ปิดระหว่างทดสอบ":(m.reader||"classic").toUpperCase()+(m.slot?" ช่อง "+m.slot:"");
   $("mission_sign").textContent=m.sign?(raceLabels[m.sign]||m.sign)+" "+m.confidence+"%":"ไม่มีป้าย";
   $("mission_votes").textContent=(m.votes||0)+" / "+(m.window||7)+" ภาพ (ต้องการ "+(m.need||4)+")";
@@ -330,14 +331,14 @@ $("mission_save").addEventListener("click", () => act("save"));
             reviewing = self.running
             previous, before = self.run_state, len(self.events)
             if reviewing:
-                command, motors = self._advance(observation, line_result, now)
+                command, motors = self._advance(observation, line_result, now, sign)
                 if (self.studio and self.practice != "calibrate" and
                         self.driving.motion.stalled(frame, now, motors, self.run_state.mode)):
                     self._event("STALL", "ตรวจล้อและพื้นสนาม")
                     self._fault("ภาพพื้นไม่เปลี่ยน รถอาจติดขัด ตรวจล้อก่อนเริ่มต่อ")
                     motors = None
                     command = fsm.Command("stop")
-            self.monitor.update(wheels=[round(v*100) for v in (motors or (0, 0))],
+            self.monitor.update(waiting_green=self.marker.waiting is not None, wheels=[round(v*100) for v in (motors or (0, 0))],
                                 ttl=round(max(0, self.run_state.pending_until-now), 1) if self.run_state.pending else 0)
             if reviewing:
                 self.review.inspect(frame, self, self.events[before:], observation, previous)
@@ -359,7 +360,7 @@ $("mission_save").addEventListener("click", () => act("save"));
             return self.run_state.entered_at + self.cfg.park_offset
         return None
 
-    def _advance(self, observation, line_result, now):
+    def _advance(self, observation, line_result, now, detection):
         """One FSM step under the lock. Returns (command, motors); motors are None when watching only."""
         if self.started is None:
             self.started = self._last = now
@@ -396,12 +397,20 @@ $("mission_save").addEventListener("click", () => act("save"));
             action = self.driving.route[self.driving.index]
             observation = observation._replace(sign=action)
         # Do not vote again for the same physical sign still in view.
-        if self.consumed_sign:
-            if self.monitor["sign"] != self.consumed_sign:
-                self.consumed_sign = None
-            else:
-                self.voter.reset()
-                observation = observation._replace(sign=None)
+        if self.passed_sign.repeated(detection):
+            self.voter.reset()
+            observation = observation._replace(sign=None)
+        # Brake on a valid approach at the trigger. Keep collecting real votes
+        # while stationary, including after a short gap in the green mask.
+        if (previous.mode == FOLLOW and not previous.locked and task != "line"
+                and self.marker.count and observation.green_bottom >= self.cfg.green_trigger
+                and not ready and self.marker.waiting is None):
+            self.marker.waiting = now
+            self._event("WAIT GREEN", "รอยืนยันจุดเขียว")
+        if self.marker.waiting is not None:
+            if now - self.marker.waiting >= 1.6 or not observation.line_found:
+                self._fault("ยืนยันจุดเขียวไม่ได้ ตรวจเส้น แสง และจำนวนภาพยืนยัน")
+                return fsm.Command("stop"), None
         if self.expired_sign and previous.mode == FOLLOW:
             if observation.sign == self.expired_sign:
                 self.expired_sign = None
@@ -415,6 +424,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.last_reason = detail
         self.run_state, command = fsm.step(previous, observation, now, self.cfg)
         mode = self.run_state.mode
+        if mode == FOLLOW and self.marker.waiting is not None:
+            command = command._replace(kind="stop", left=0., right=0.)
         if mode in (PARK_APPROACH, fsm.PARK_OFFSET):
             self.parking = True
         if mode == fsm.SEARCH and command.kind == "drive":
@@ -436,7 +447,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         if mode != previous.mode or command.display is not None:
             self._event(mode, command.display)
             if mode == fsm.CROSS:
-                self.consumed_sign = self.run_state.pending
+                self.passed_sign.consume(self.run_state.pending, detection)
                 action = "STOP" if previous.mode == STOP_WAIT else self.run_state.after_cross or "ตรงไป"
                 self.junctions.append(action)
                 self._event("GO", self.run_state.after_cross or "ตรงไป")
@@ -468,6 +479,10 @@ $("mission_save").addEventListener("click", () => act("save"));
                 limit = min(limit, self.cfg.sign_speed)
             if self.marker.count or self.run_state.locked:
                 limit = min(limit, self.cfg.approach_speed)
+                if (self.marker.count and not ready and self.monitor["fps"] > 0
+                        and self.cfg.green_confirm / self.monitor["fps"] >= .6):
+                    floor = max(self.driving.values.get(k, 0) for k in ("launch", "left", "right")) / 100.
+                    limit = min(limit, max(floor, .75*self.cfg.approach_speed))
             if observation.shape == "curve" or abs(observation.heading or 0) > .08:
                 speed = min(speed, self.speeds[0]*.70)
         if mode in (PARK_APPROACH, fsm.PARK_OFFSET):
@@ -484,7 +499,8 @@ $("mission_save").addEventListener("click", () => act("save"));
                 self._event("LOST", "ไม่เห็นเส้น หยุดล้อ")
         else:
             self.lost_since = None
-        if mode in (FOLLOW, PARK_APPROACH) and observation.shape in ("wide", "cross"):
+        if (mode in (FOLLOW, PARK_APPROACH) and self.marker.waiting is None
+                and observation.shape in ("wide", "cross")):
             if self.wide_since is None:
                 self.wide_since = now
         else:
@@ -532,7 +548,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.events = []
         self.scored = False
         self.parking = False
-        self.expired_sign = self.consumed_sign = None
+        self.expired_sign = None
+        self.passed_sign = PassedSign()
         self.junctions = []
         self.driving.reset()
         self.review = RunReview()

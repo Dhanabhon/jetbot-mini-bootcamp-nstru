@@ -5,8 +5,44 @@ from collections import deque
 import cv2
 
 
+class PassedSign:
+    """Reject a lingering sign through brief detection gaps after a crossing."""
+
+    def __init__(self):
+        self.label = self.box = None
+        self.absent = 0
+
+    def consume(self, label, detection):
+        self.label = label
+        self.box = detection.box if detection and detection.label == label else None
+        self.absent = 0
+
+    def repeated(self, detection):
+        if not self.label:
+            return False
+        if not detection or detection.label != self.label:
+            self.absent += 1
+            if self.absent >= 3:
+                self.label = None
+            return False
+        if self.absent and self.box:
+            x, y, w, h = self.box
+            a, b, width, height = detection.box
+            # A disjoint, much smaller sign after a gap can be the next one.
+            separate = a >= x+w or x >= a+width or b >= y+h or y >= b+height
+            if separate and width*height < .55*w*h:
+                self.label = None
+                return False
+        self.box, self.absent = detection.box, 0
+        return True
+
+
 class Marker:
     def __init__(self):
+        self.waiting = None
+        self.reset_votes()
+
+    def reset_votes(self):
         self.count = 0
         self.previous = None
         self.cross = False
@@ -14,17 +50,17 @@ class Marker:
     def update(self, line, obs, cfg, now):
         box = line.green_box
         if not box or not obs.line_found:
-            self.__init__()
+            self.reset_votes()
             return False
         x, y, w, h = box
         centre = (x + w/2) / line.mask.shape[1]
         if not (cfg.green_margin <= centre <= 1-cfg.green_margin and .35 <= w/h <= 3):
-            self.__init__()
+            self.reset_votes()
             return False
         if self.previous:
             prev_t, prev_x, prev_y = self.previous
             if now-prev_t > .30 or abs(prev_x-centre) > .16 or obs.green_bottom < prev_y-.10:
-                self.__init__()
+                self.reset_votes()
         self.count += 1
         self.previous = now, centre, obs.green_bottom
         self.cross |= obs.shape == "cross"
@@ -133,6 +169,10 @@ def readiness(panel):
     else:
         fps = m.get("fps", 0)
         check("กล้อง", "{} FPS".format(fps), "warn" if fps < 10 else "ok")
+        frames = panel.settings["green_confirm"]
+        if panel.practice not in ("line", "sign", "calibrate", "park") and fps and frames/fps >= .6:
+            check("จุดเขียว", "{} ภาพที่ {} FPS อาจยืนยันไม่ทัน ลองลดความเร็วก่อนจุดเขียวหรือจำนวนภาพ".format(
+                frames, fps), "warn")
     if panel.vision_error:
         check("อ่านป้าย", "อ่านภาพไม่ได้ ตรวจโมเดล", "bad")
     else:
