@@ -5,6 +5,7 @@ import time
 
 from .core import App, build_page
 from .manual import ManualPanel
+from .race_support import readiness
 from .maintenance import MaintenancePanel
 from .pid import PidPanel
 from .teacher import Teacher
@@ -60,6 +61,8 @@ garage();
 class RacePanel(BaseRacePanel):
     """On a real Studio robot the page can arm a run, but only KEY1 can start it."""
     armed = False
+    requires_key = True
+    key_fault = False
     controls = BaseRacePanel.controls.replace(
         'id="mission_start">Start', 'id="mission_start">เตรียมแข่ง')
     script = BaseRacePanel.script + """
@@ -73,10 +76,23 @@ panels.mission.show = s => {
 };
 """
 
+    def _key_down(self):
+        try:
+            down = self.key.pressed()
+        except Exception:
+            self.key_fault = True
+            return None
+        self.key_fault = down is None
+        return None if self.key_fault else bool(down)
+
     def handle(self, action, data):
         if action == "/start":
+            down = self._key_down() if self.key is not None else None
             with self._lock:
-                if not self._can_arm() or self.key.pressed():
+                blockers = [name for name, _, status in readiness(self) if status == "bad"]
+                if blockers:
+                    raise ValueError("ยังไม่พร้อม ตรวจ " + ", ".join(blockers))
+                if not self._can_arm() or down is not False:
                     raise ValueError("ตรวจปุ่ม KEY1 และปล่อยปุ่มก่อนเตรียมแข่ง")
                 self.presses = KeyPresses()
                 self.armed = True
@@ -95,6 +111,9 @@ panels.mission.show = s => {
         if not (self.armed or self.running or self.paused):
             return
         self.armed = False
+        if not self.running and any(status == "bad" for _, _, status in readiness(self)):
+            self.message, self.level = "ตรวจความพร้อมอีกครั้งก่อนเริ่ม", "bad"
+            return
         super()._toggle(now)
 
     def _clear(self):
@@ -110,7 +129,7 @@ panels.mission.show = s => {
         state = super()._snapshot()
         finished = self.result is not None and self.result["finished"]
         idle = not (self.running or self.paused or finished)
-        state.update(armed=self.armed, can_arm=self._can_arm())
+        state.update(armed=self.armed, can_arm=self._can_arm() and not any(c[2] == "bad" for c in state["checks"]))
         if self.key is None:
             state["key"] = "ไม่พบปุ่ม KEY1 จึงเริ่มแข่งไม่ได้"
         elif idle:
@@ -464,6 +483,6 @@ def studio_page(title, panels, device_id, demo=False):
                         "สนามจำลอง · กด Start เพื่อเริ่ม ล้างตัวเลือกดูอย่างเดียวเพื่อให้รถจำลองเคลื่อนที่" if demo else
                         "กด KEY1 เพื่อเริ่มหรือพัก เวลายังเดินต่อเมื่อพัก กดค้าง 2 วินาทีเพื่อล้างเวลา")
     if not demo:
-        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 1</small><p id="mission_task"')
+        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 2</small><p id="mission_task"')
     tooltip = (Path(__file__).resolve().parents[2] / "desktop/src/tooltip.js").read_text(encoding="utf-8")
     return page.replace("<script>", "<script>" + prefix + hints(demo) + tooltip, 1).encode()

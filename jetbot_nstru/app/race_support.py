@@ -1,0 +1,138 @@
+"""Camera evidence and bounded, local review for the latest run."""
+import base64
+from collections import deque
+
+import cv2
+
+
+class Marker:
+    def __init__(self):
+        self.count = 0
+        self.previous = None
+        self.cross = False
+
+    def update(self, line, obs, cfg, now):
+        box = line.green_box
+        if not box or not obs.line_found:
+            self.__init__()
+            return False
+        x, y, w, h = box
+        centre = (x + w/2) / line.mask.shape[1]
+        if not (cfg.green_margin <= centre <= 1-cfg.green_margin and .35 <= w/h <= 3):
+            self.__init__()
+            return False
+        if self.previous:
+            prev_t, prev_x, prev_y = self.previous
+            if now-prev_t > .30 or abs(prev_x-centre) > .16 or obs.green_bottom < prev_y-.10:
+                self.__init__()
+        self.count += 1
+        self.previous = now, centre, obs.green_bottom
+        self.cross |= obs.shape == "cross"
+        # A visible through-cross supports the marker. Without it require an extra frame.
+        return self.count >= cfg.green_confirm + (0 if self.cross else 1)
+
+
+class RunReview:
+    """No disk writes, no images in ping/live, no unbounded frame queues."""
+    labels = {"READ": "ยืนยันป้าย", "CROSS": "ถึงจุดเขียว", "TURN_LEFT": "เริ่มเลี้ยวซ้าย",
+              "TURN_RIGHT": "เริ่มเลี้ยวขวา", "EXIT": "จับเส้นใหม่", "LOST": "เส้นหาย",
+              "DONE": "จอดแล้ว", "FAILED": "หยุดตรวจทาง", "SEEN": "เริ่มเห็นป้าย",
+              "STOP_WAIT": "หยุดรอ", "SIGN": "อ่านป้ายสำเร็จ", "PAUSE": "พักรถ"}
+
+    def __init__(self):
+        self.photos = deque(maxlen=24)
+        self.tips = []
+        self.last_side = 0
+        self.swings = deque(maxlen=4)
+        self.last_sign = None
+        self.last_seen = -10.
+        self.serial = 0
+
+    def tip(self, message):
+        if message not in self.tips:
+            self.tips.append(message)
+
+    def inspect(self, frame, panel, events, obs, previous):
+        t, m = panel.elapsed, panel.monitor
+        mode = panel.run_state.mode
+        if mode == "FOLLOW" and obs.shape in ("lane", "curve") and abs(obs.error) > .20:
+            side = 1 if obs.error > 0 else -1
+            if self.last_side and self.last_side != side:
+                self.swings.append(t)
+                if len(self.swings) == 4 and t-self.swings[0] < 3:
+                    self.tip("รถส่ายหลายครั้ง ลองลด Kp ทีละน้อยแล้วฝึกตามเส้น")
+            self.last_side = side
+        if m["reason"]:
+            self.tip("มีป้ายที่ไม่ผ่านเกณฑ์ ตรวจแสง ระยะป้าย และภาพฝึกในหน้าสอน AI")
+        if m["fps"] < 10:
+            self.tip("ภาพมาช้า ลองลดความเร็วขณะอ่านป้าย")
+        if (m["sign"] or m["candidate"]) and (m["sign"] or "candidate") != self.last_sign and t-self.last_seen > .35:
+            events.insert(0, (t, "SEEN", m["sign"]))
+            self.last_seen = t
+        self.last_sign = m["sign"] or ("candidate" if m["candidate"] else None)
+        if previous.mode in ("TURN_LEFT", "TURN_RIGHT") and mode == "FOLLOW":
+            events.append((t, "EXIT", None))
+        for _, event, text in events:
+            if event == "EXPIRED":
+                self.tip("ป้ายหมดอายุก่อนถึงแยก ตรวจตำแหน่งจุดเขียวและเวลาจำป้าย")
+            if event == "LOST":
+                self.tip("เส้นหาย ลองลดความเร็วและตรวจกรอบภาพในหน้ามองเส้น")
+            if event == "FAILED":
+                self.tip({"TURN LOST": "หาเส้นใหม่ไม่เจอ ลองลดความเร็วหมุนและตรวจเวลาเข้าจุดตัด",
+                          "CHECK P": "เห็นเส้น T แต่ยังไม่เข้าจอด ทดสอบป้าย P และจุดเขียวสุดท้ายอีกครั้ง"
+                          }.get(text, "ตรวจเส้นทางเข้าจอดและลดเวลาขยับต่อหลังเห็นเส้น T"))
+            if event == "CROSS" and not panel.run_state.pending and t-self.last_seen < 1.5:
+                self.tip("เห็นป้ายแต่ยังยืนยันไม่ทัน ลองลดความเร็วอ่านป้าย")
+        # One photo per frame, prioritising the decision over the first sighting.
+        labels = [self.labels[k] for _, k, _ in events if k in self.labels]
+        if not labels:
+            return
+        try:
+            ok, data = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        except cv2.error:
+            return
+        if ok and data.size <= 80000:
+            self.serial += 1
+            self.photos.append((self.serial, {
+                "title": "{:.1f} s  {}".format(t, " / ".join(labels)),
+                "sign": m["sign"] or panel.run_state.pending, "confidence": m["confidence"] if m["sign"] else None,
+                "shape": m["shape"], "green": m["green"], "wheels": m["wheels"], "reader": m["reader"],
+                "votes": m["votes"], "need": m["need"], "fps": m["fps"], "mode": mode,
+            }, data.tobytes()))
+
+    def photo(self, number):
+        for serial, meta, data in self.photos:
+            if serial == number:
+                return dict(meta, jpeg=base64.b64encode(data).decode("ascii"))
+        raise ValueError("ภาพนี้หมดอายุแล้ว")
+
+
+def readiness(panel):
+    m, ctx = panel.monitor, panel.ctx
+    checks = []
+    def check(name, value, level="ok"):
+        checks.append((name, value, level))
+
+    if panel.camera_at is None or ctx.clock()-panel.camera_at > 1:
+        check("กล้อง", "รอภาพสด", "bad")
+    else:
+        fps = m.get("fps", 0)
+        check("กล้อง", "{} FPS".format(fps), "warn" if fps < 10 else "ok")
+    if panel.vision_error:
+        check("อ่านป้าย", "อ่านภาพไม่ได้ ตรวจโมเดล", "bad")
+    else:
+        check("อ่านป้าย", m.get("reader", "classic").upper() + (" #{}".format(m["slot"]) if m.get("slot") else ""))
+    if panel.practice != "sign":
+        lost = m.get("shape", "lost") == "lost"
+        check("เส้น", "วางรถบนเส้น" if lost else "มองเห็น", "warn" if lost else "ok")
+    check("ตั้งล้อ", "{:.2f} / {:.2f}".format(ctx.trim.left_gain, ctx.trim.right_gain))
+    check("PID", "Kp {kp}  Kd {kd}".format(**ctx.pid))
+    volts = ctx.battery()
+    check("แบตเตอรี่", "{:.1f} V".format(volts) if volts else "อ่านค่าไม่ได้",
+          "ok" if volts and volts >= 11.1 else "warn")
+    if getattr(panel, "requires_key", False):
+        key_ok = panel.key is not None and not panel.key_fault
+        check("KEY1", "พบปุ่ม" if key_ok else "ตรวจปุ่ม", "ok" if key_ok else "bad")
+        driver = callable(getattr(ctx.robot, "set_motors", None))
+        check("มอเตอร์", "พบไดรเวอร์" if driver else "ไม่พบไดรเวอร์", "ok" if driver else "bad")
+    return checks

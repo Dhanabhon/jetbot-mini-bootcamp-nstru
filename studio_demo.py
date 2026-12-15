@@ -71,7 +71,10 @@ class Course:
 
     def __init__(self, practice):
         self.practice = practice
-        self.route = self.route if practice == "full" else (practice,)
+        if practice == "nstru":
+            self.route = ("none", "left", "none", "right", "none", "parking", "T")
+        elif practice != "full":
+            self.route = (practice,)
         self.index = 0
         self.distance = self.rotation = 0.
 
@@ -80,7 +83,10 @@ class Course:
         self.distance += max(0., left + right) * dt / 2
         label = self.route[self.index]
         if label in ("left", "right"):
-            self.rotation += (right-left) * dt * (1 if label == "left" else -1)
+            # Only a pivot changes the exit branch. Small trim differences on
+            # the approach must not rotate a synthetic intersection.
+            if left * right < 0:
+                self.rotation += (right-left) * dt * (1 if label == "left" else -1)
             if self.rotation < .32:
                 return
         elif self.distance < .69 or label in ("T", "park", "line", "sign"):
@@ -101,7 +107,8 @@ class Course:
             side = 1 if label == "left" else -1
             turn = abs(self.rotation)
             offset = turn if turn < .16 else turn - .32
-            x = 160 + int(side * offset * 1400)
+            # The exit remains off-centre until the vehicle faces that branch.
+            x = 160 + side * (1 if offset > 0 else -1) * int(62 + abs(offset) * 1000)
             cv2.line(frame, (x + side*55, 0), (x, 239), (24,)*3, 21)
             return frame
         if label in ("T", "park"):
@@ -113,7 +120,7 @@ class Course:
         if label == "sign":
             draw_sign(frame, scene if scene != "none" else "left", now)
         elif label != "line" and self.rotation < .32:
-            if .13 < self.distance < .49 and label != "cross":
+            if .08 < self.distance < .54 and self.practice in ("full", "nstru"):
                 draw_sign(frame, label, now)
             y = int(180 + (self.distance-.55)*660)
             cv2.line(frame, (0, y), (319, y), (24,)*3, 18)
@@ -123,6 +130,8 @@ class Course:
 
 class DemoRace(RacePanel):
     title = "แข่งจำลอง"
+    practices = RacePanel.practices + ("nstru",)
+    controls = RacePanel.controls.replace('</select>', '<option value="nstru">ซ้อมสนาม NSTRU</option></select>', 1)
 
     def _snapshot(self):
         state = super()._snapshot()

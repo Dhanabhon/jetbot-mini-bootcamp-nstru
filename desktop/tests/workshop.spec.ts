@@ -53,6 +53,9 @@ test("race practice shows decisions and stops without recording a score", async 
   await page.locator('button[data-panel="mission"]').click();
   await expect(page.locator("#mission_key")).toContainText("Space");
   const task = page.locator("#mission_practice");
+  await expect(page.locator("#race_summary")).toContainText("พร้อม");
+  await task.selectOption("nstru");
+  await expect(page.locator("#mission_task")).toContainText("NSTRU");
   await task.selectOption("left");
   await expect(page.locator("#mission_task")).toContainText("ฝึกซ้าย");
   await page.locator("#mission_extra summary").click();
@@ -62,6 +65,11 @@ test("race practice shows decisions and stops without recording a score", async 
   await expect(page.locator("#mission_events")).toContainText("FINISH", {timeout:8000});
   await expect(page.locator("#mission_events")).toContainText("TURN_LEFT");
   await expect(page.locator("#mission_power")).toContainText("0%");
+  await page.locator("#race_review summary").click();
+  await page.locator("#race_photos button").last().click();
+  await expect(page.locator("#race_image")).toBeVisible();
+  await expect(page.locator("#race_caption")).toContainText("จับเส้นใหม่");
+  await page.screenshot({path:"test-results/race-review.png"});
   await task.selectOption("full");
   await expect(page.locator("#mission_task")).toContainText("อ่านป้าย");
   expect(errors).toEqual([]);

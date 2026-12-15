@@ -16,11 +16,13 @@ def rig(tmp_path):
     now = [0.]
     def clock():
         return now[0]
-    ctx = Context({}, oled=Mock(), clock=clock)
+    ctx = Context({}, robot=Mock(), oled=Mock(), clock=clock)
     key = Mock()
     key.pressed.return_value = False
     manual = ManualPanel(ctx)
     race = RacePanel(ctx, key=key, log_path=str(tmp_path / 'race.csv'))
+    from test_app import line_frame
+    race.step(line_frame(), now[0], 20)
     app = Workshop([manual, race], ctx, clock)
     control = Controller(app, info)
     creds = dict(_id=info.info['deviceId'], _token='a'*32, _client='b'*32)

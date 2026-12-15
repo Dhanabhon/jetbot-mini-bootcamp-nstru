@@ -1,4 +1,6 @@
 """Camera-to-motor regression tests. No hardware or network required."""
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 
@@ -60,8 +62,9 @@ def test_parking_requires_real_stem_and_repeated_tee():
 
 def make_panel(tmp_path, task):
     key = FakeKey()
-    panel = RacePanel(Context({}, battery=lambda: 12.), key=key, log_path=str(tmp_path/"race_log.csv"))
+    panel = RacePanel(Context({}, robot=Mock(), battery=lambda: 12.), key=key, log_path=str(tmp_path/"race_log.csv"))
     panel.handle("/set", {"practice": task})
+    panel.step(line_frame(), 0, 20)
     assert panel.handle("/start", {})["armed"]
     assert panel.step(line_frame(), 0, 20)[1] is None
     press(panel, key, .1)

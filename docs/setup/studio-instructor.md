@@ -6,9 +6,9 @@ nav_order: 5
 
 # เครื่องมือวิทยากรผ่าน SSH
 
-ใช้ [JetBot Studio Desktop 0.5.0 Beta 1](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.1) บน Windows 11 x64 หรือ Mac Apple Silicon ต่อ Hotspot ของรถทีละคัน ใช้ได้แม้ Studio บนพอร์ต 8080 หยุดทำงาน หากตัวรถและบริการ SSH ยังเปิดอยู่
+ใช้ [JetBot Studio Desktop 0.5.0 Beta 2](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.2) บน Windows 11 x64 หรือ Mac Apple Silicon ต่อ Hotspot ของรถทีละคัน ใช้ได้แม้ Studio บนพอร์ต 8080 หยุดทำงาน หากตัวรถและบริการ SSH ยังเปิดอยู่
 
-**เฉพาะเครื่องมือ SSH ใช้ Desktop 0.4 ขึ้นไปกับรถ r4 ได้ ส่วนโหมดแข่งใหม่ต้องอัปเกรดรถด้วย Universal r5** เก็บแอปเวอร์ชันเดิมไว้บนเครื่องนักเรียนได้ [คู่มือติดตั้งรถใหม่](studio-offline.md) ยังใช้ได้ตามเดิม
+**เฉพาะเครื่องมือ SSH ใช้ Desktop 0.4 ขึ้นไปกับรถ r4 ได้ ส่วนโหมดแข่งใหม่ต้องอัปเกรดรถด้วย Universal r6** เก็บแอปเวอร์ชันเดิมไว้บนเครื่องนักเรียนได้ [คู่มือติดตั้งรถใหม่](studio-offline.md) ยังใช้ได้ตามเดิม
 
 ## ตรวจรถก่อนวันอบรม
 

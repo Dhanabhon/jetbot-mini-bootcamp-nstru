@@ -40,6 +40,11 @@ class MissionConfig(NamedTuple):
     park_speed: float = 0.20
     park_offset: float = 0.0  # seconds after confirmed T
     park_confirm: int = 3
+    green_confirm: int = 3
+    green_area: int = 400
+    green_margin: float = .15
+    sign_speed: float = .23
+    approach_speed: float = .20
 
 
 class Observation(NamedTuple):
@@ -49,6 +54,8 @@ class Observation(NamedTuple):
     green_bottom: Optional[float]  # green box bottom / frame height, None when not visible
     sign: Optional[str]  # label confirmed by SignVoter
     shape: str = "lane"
+    heading: Optional[float] = 0.
+    marker_ready: bool = True
 
 
 class MissionState(NamedTuple):
@@ -61,6 +68,7 @@ class MissionState(NamedTuple):
     departed: bool = False
     count: int = 0
     locked: bool = False
+    tees: int = 0
 
 
 class Command(NamedTuple):
@@ -80,7 +88,7 @@ def _finish_action(state: MissionState, now: float, cfg: MissionConfig) -> Missi
 
 
 def _track(obs, cfg):
-    if not obs.line_found:
+    if not obs.line_found or obs.shape == "T":
         return Command("stop")
     if obs.shape in ("cross", "wide"):
         return Command("drive", cfg.cross_speed, cfg.cross_speed)
@@ -88,6 +96,15 @@ def _track(obs, cfg):
 
 
 def _follow(state, obs, now, cfg):
+    # A terminal bar is a stop even when the parking sign was missed.
+    # Only PARK_APPROACH may award a finish.
+    if obs.shape == "T" and obs.line_found and obs.green_bottom is None:
+        state = state._replace(tees=state.tees + 1)
+        if state.tees >= cfg.park_confirm:
+            return _enter(state, FAILED, now), Command("stop", display="CHECK P")
+        return state, Command("stop")
+    if state.tees:
+        state = state._replace(tees=0)
     if state.locked:
         # Five clear frames can release early between close junctions.
         # Even after the timer expires, never repeat a marker still in view.
@@ -101,7 +118,7 @@ def _follow(state, obs, now, cfg):
     changed = obs.sign is not None and state.pending != obs.sign
     if obs.sign:
         state = state._replace(pending=obs.sign, pending_until=now + cfg.sign_timeout)
-    if obs.line_found and obs.green_bottom is not None and obs.green_bottom >= cfg.green_trigger:
+    if obs.marker_ready and obs.line_found and obs.green_bottom is not None and obs.green_bottom >= cfg.green_trigger:
         action = state.pending or STRAIGHT
         if action == STOP:
             return _enter(state, STOP_WAIT, now), Command("stop", display=STOP, beep=changed)
@@ -121,6 +138,7 @@ def _turn(state, obs, now, cfg):
     departed = state.departed or not obs.line_found or abs(obs.error) > .45
     aligned = (departed and elapsed >= cfg.min_turn_time and obs.line_found
                and obs.shape == "lane" and obs.width_ratio < .45
+               and obs.heading is not None and abs(obs.heading) <= .14
                and abs(obs.error) < cfg.turn_done_error)
     count = state.count + 1 if aligned else 0
     if count >= cfg.turn_confirm:

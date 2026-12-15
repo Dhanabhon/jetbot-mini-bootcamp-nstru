@@ -90,6 +90,26 @@ def detect_line(frame: np.ndarray, cfg: LineConfig = LineConfig()) -> LineResult
     return LineResult(True, cx + x0, cy + y0, error, width_ratio, green_box, box, mask)
 
 
+def lane_heading(line):
+    """Horizontal displacement (fraction of image width) from near to far lane.
+
+    Use an independent centre in all three bands. Reject a broken or folded
+    line rather than treating the mean of unrelated blobs as a straight exit.
+    """
+    if not line.found or line.width_ratio >= .45:
+        return None
+    centres = []
+    for band in np.array_split(line.mask, 3):
+        columns = np.flatnonzero((band != 0).mean(axis=0) >= .20)
+        if len(columns) < 3 or np.any(np.diff(columns) > 4):
+            return None
+        centres.append(columns.mean() / band.shape[1])
+    far, mid, near = centres
+    if abs(mid - (far + near)/2) > .08:
+        return None
+    return float(far - near)
+
+
 def track_shape(line):
     """Separate a through-cross from a terminal T and a narrow, aligned exit lane."""
     if not line.found:

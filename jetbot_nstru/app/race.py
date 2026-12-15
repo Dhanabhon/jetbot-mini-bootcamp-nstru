@@ -7,6 +7,7 @@ a KEY1 run the same way. A KEY1 run keeps going when the browser loses the robot
 still ends it. A run started with the page's Start button behaves like the mission tab.
 """
 from .line import LinePanel
+from .race_support import Marker
 from .mission import LOG_PATH, LOST_LINE_STOP, MissionPanel, bonus_parts
 from .pid import PidPanel
 from .signs import SignPanel
@@ -89,8 +90,16 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self.replacements = 0
         self._oled = None  # OLED text to show after this frame, over the FSM's own word
 
+    def _key_down(self):
+        return self.key.pressed()
+
     def step(self, frame, now, fps):
-        event = self.presses.update(self.key.pressed(), now) if self.key is not None else None
+        down = self._key_down() if self.key is not None else False
+        if down is None:
+            self.presses = KeyPresses()
+            self.halt("อ่านปุ่ม KEY1 ไม่ได้ ตรวจการเชื่อมต่อ")
+            return frame, None
+        event = self.presses.update(down, now) if self.key is not None else None
         if event == "press":
             self._toggle(now)
         elif event == "hold":
@@ -153,6 +162,7 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self.run_state = MissionState(mode="PARK_APPROACH") if self.practice == "park" else MissionState()
         self._event("RESUME", None)
         self.voter.reset()
+        self.marker = Marker()
         self.pid.reset()
         self.lost_since, self.wide_since, self._last = None, None, now
         self.running, self.paused = True, False

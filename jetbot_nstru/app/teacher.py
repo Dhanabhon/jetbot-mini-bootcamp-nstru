@@ -194,14 +194,16 @@ class Teacher(Panel):
 
     def detect(self, frame, cfg):
         self.reading = None
+        self.candidate = False
         if self.mode == "classic":
             return detect_sign(frame, self.applied_config)
+        feature = sign_features(frame, self.applied_config)
+        self.candidate = feature is not None
         scores = self.predict(frame, self.active)
         i = int(scores.argmax())
         name, score = ml.NAMES[i].upper(), float(scores[i])
         if name == "NONE":
             return None
-        feature = sign_features(frame, self.applied_config)
         reason = ""
         if score < self.applied_threshold:
             reason = "ต่ำกว่าเกณฑ์ {}%".format(round(100*self.applied_threshold))
