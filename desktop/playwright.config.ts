@@ -18,8 +18,8 @@ export default defineConfig({
       reuseExistingServer: true,
     },
     {
-      command: "python ../studio_demo.py",
-      url: "http://127.0.0.1:18080/api/v1/info",
+      command: "python ../studio_demo.py --port 18082",
+      url: "http://127.0.0.1:18082/api/v1/info",
     },
   ],
 });

@@ -5,7 +5,7 @@ import pytest
 
 from jetbot_nstru import fsm
 from jetbot_nstru.app.core import Context
-from jetbot_nstru.app.studio import RacePanel
+from jetbot_nstru.app.studio import RacePanel, Workshop
 from jetbot_nstru.line import detect_line, lane_heading
 from studio_demo import Course, DemoRace, draw_sign
 from test_app import line_frame
@@ -19,10 +19,13 @@ PRESETS = [(.22, .12, .23, .025), (.31, .16, .29, .035),
 @pytest.mark.parametrize("task", ["nstru", "full"])
 @pytest.mark.parametrize("fps", [5, 8, 10, 15, 20, 30])
 @pytest.mark.parametrize("preset", PRESETS)
-def test_demo_route(tmp_path, task, fps, preset):
+@pytest.mark.parametrize("classroom", [False, True])
+def test_demo_route(tmp_path, task, fps, preset, classroom):
     maximum, minimum, kp, kd = preset
     ctx = Context(dict(max_speed=maximum, min_speed=minimum, kp=kp, kd=kd), battery=lambda: 12.)
     panel = DemoRace(ctx, key=False, log_path=str(tmp_path/"runs.csv"))
+    if classroom:
+        Workshop([panel], ctx)
     panel.handle("/set", {"practice": task})
     course = Course(task)
     panel.handle("/start", {})
@@ -38,7 +41,7 @@ def test_demo_route(tmp_path, task, fps, preset):
     assert [text for _, event, text in panel.events if event == "GO"] == [
         "ตรงไป", "LEFT", "ตรงไป", "RIGHT", "ตรงไป", "PARKING"]
     assert any(event == "STOP_WAIT" for _, event, _ in panel.events) == (task == "full")
-    assert (tmp_path/"runs.csv").exists() == (task == "full")
+    assert (tmp_path/"runs.csv").exists() == (task == "full" and not classroom)
 
 
 def test_missing_p_never_moves_over_terminal_bar(tmp_path):

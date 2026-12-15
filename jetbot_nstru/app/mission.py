@@ -116,6 +116,7 @@ def _clamp(key, value):
 
 
 class MissionPanel(Panel):
+    classroom = None
     practices = PRACTICE
     simulator = False
     studio = False
@@ -179,7 +180,7 @@ class MissionPanel(Panel):
 const raceLabels={THINK:"หยุดตัดสินใจ",SEARCH:"ค้นหาเส้น",ALIGN:"จัดแนวรถ",LEFT:"ซ้าย", RIGHT:"ขวา", STOP:"หยุด", PARKING:"จอด", STRAIGHT:"ตรง", FOLLOW:"ตามเส้น", CROSS:"ข้ามแยก", TURN_LEFT:"หมุนซ้าย", TURN_RIGHT:"หมุนขวา", PARK_APPROACH:"หาเส้น T", PARK_OFFSET:"ขยับเข้าจอด", DONE:"จอดแล้ว", FAILED:"หาเส้นไม่พบ", STOP_WAIT:"หยุดรอ"};
 const raceTasks={route:"เส้นทางกำหนดโดยวิทยากร",calibrate:"ทดสอบล้อทีละขั้น",nstru:"สนามซ้อม NSTRU มีป้ายซ้าย ขวา และ P จุดเขียวที่ไม่มีป้ายให้ตรงไป",full:"อ่านป้ายก่อนถึงจุดเขียว ถ้าไม่มีป้ายให้ตรงไป",line:"วางบนทางตรงที่มีระยะเหลือพอ",cross:"เริ่มก่อนจุดเขียว หยุดเมื่อข้ามแยก",left:"เริ่มก่อนจุดเขียว ฝึกซ้ายโดยไม่ต้องมีป้าย",right:"เริ่มก่อนจุดเขียว ฝึกขวาโดยไม่ต้องมีป้าย",sign:"ยกป้ายให้กล้องดู มอเตอร์จะไม่หมุน",park:"วางรถบนเส้นหลังจุดเขียวสุดท้าย หันหน้าเข้าเส้น T"};
 $("mission_practice").onchange=e=>act("set",{practice:e.target.value});
-panels.mission = {show(s) {
+panels.mission = {body:missionBody,show(s) {
   raceChecks(s);raceReview(s);
   for (const k of raceRanges) setRange("mission", k, s[k]);
   $("mission_start").disabled = s.running; $("mission_stop").disabled = !s.running;
@@ -199,9 +200,9 @@ panels.mission = {show(s) {
   $("mission_power").textContent=wheels.join("% · ")+"% / "+(m.fps||0);
   $("mission_why").textContent=m.reason||(s.result?.finished?"กรรมการตรวจตำแหน่งล้อก่อนให้โบนัสจอด":"");
   for(const el of document.querySelectorAll('[id^="mission_"] input, input[id^="mission_"], #mission_save, #mission_practice'))el.disabled=!!locked;
-  if(s.driving.profile==="demo"){
+  if(["demo","nstru"].includes(s.driving.profile)){
     $("mission_sign_timeout").disabled=true;
-    $("mission_sign_timeout_v").textContent="7 (Demo)";
+    $("mission_sign_timeout_v").textContent="7 วินาที";
     $("mission_sign_timeout").max=7;
     $("mission_sign_timeout").value=7;
   }else $("mission_sign_timeout").max=6;
@@ -464,6 +465,7 @@ $("mission_save").addEventListener("click", () => act("save"));
     def _new_run(self):
         self.run_state = MissionState()
         self.events = []
+        self.scored = False
         self.driving.reset()
         self.review = RunReview()
         self.marker = Marker()
@@ -471,6 +473,14 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.started = self._last = self.lost_since = self.wide_since = None
         self.elapsed, self.steer, self.voltage = 0.0, 0.0, None
         self.pid, self.cfg, self.speeds = None, None, None
+
+    def _eligible(self):
+        if not self.classroom:
+            return True
+        teacher = self.classroom.app.teacher
+        return bool(self.practice == "full" and self.driving.profile == "nstru" and
+                    not self.watch_only and teacher and teacher.mode == "ai" and
+                    teacher.active in teacher.models and self.detector == teacher.detect)
 
     def _start(self):
         if self.running:
@@ -485,6 +495,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.result = None
         if self.practice == "park":
             self.run_state = MissionState(mode=PARK_APPROACH)
+        self.scored = self._eligible()
         self._event("START", self.practice + " / " + self.driving.profile)
         reference = self.ctx.params.get("reference_voltage", 12.0)
         self.voltage = self.ctx.battery() if self.compensate else None
@@ -496,6 +507,15 @@ $("mission_save").addEventListener("click", () => act("save"));
                                  cross_speed=compensate(base.cross_speed, self.voltage, reference),
                                  turn_speed=compensate(base.turn_speed, self.voltage, reference))
         self.cfg = self.driving.configure(self.cfg)
+        if self.classroom and self.scored:
+            teacher = self.classroom.app.teacher
+            tuning = dict(profile=self.driving.profile, reader=teacher.mode, slot=teacher.active,
+                          signs=teacher.applied_config._asdict(), settings=self.settings,
+                          threshold=teacher.applied_threshold, votes=teacher.applied_votes,
+                          pid=pid, trim=self.ctx.trim._asdict(), line=self.ctx.line._asdict(),
+                          calibration=self.driving.values, mission=self.cfg._asdict(),
+                          compensate=self.compensate, reference=reference, speeds=self.speeds)
+            self._event("TUNING", json.dumps(tuning, sort_keys=True))
         self.pid = PID(kp=pid["kp"], kd=pid["kd"])
         self.voter.reset()
         self.running = True
@@ -506,7 +526,9 @@ $("mission_save").addEventListener("click", () => act("save"));
     def _finish(self, message, finished):
         self.running = False
         self._event("FINISH" if finished else "STOP", message)
-        if self.practice != "full":
+        if self.practice != "full" or (self.classroom and not getattr(self, "scored", False)):
+            if self.practice == "full":
+                message += " · ซ้อม {:.1f} วินาที ไม่นับคะแนน".format(self.elapsed)
             self.message, self.level = message, "ok" if finished else "bad"
             self.result = None
             self.ctx.show("PRACTICE")
@@ -544,7 +566,7 @@ $("mission_save").addEventListener("click", () => act("save"));
                 self.driving.route_until = 0
                 self.driving.trial = None
                 self.practice = value
-                if value in ("route", "calibrate"):
+                if value in ("route", "calibrate") and self.driving.profile != "nstru":
                     self.driving.profile = "demo"
                     self.driving.search = False
             elif key == "profile":
@@ -581,10 +603,12 @@ $("mission_save").addEventListener("click", () => act("save"));
         return dict(self._snapshot(), saved=True)
 
     def _snapshot(self):
-        events = ["{:5.1f}s  {:14s} {}".format(t, mode, display or "") for t, mode, display in (self.events[-SHOWN_EVENTS:] if self.running else self.events[-200:])]
+        events = ["{:5.1f}s  {:14s} {}".format(t, mode, display or "") for t, mode, display in (self.events[-SHOWN_EVENTS:] if self.running else self.events[-200:]) if mode != "TUNING"]
         idle = not (self.running or getattr(self, "paused", False) or getattr(self, "armed", False))
         photos = [(n, meta["title"]) for n, meta, _ in self.review.photos] if idle else []
-        return dict(self.settings, driving=self.driving.snapshot(), simulator=self.simulator, checks=readiness(self) if idle else [], photos=photos,
+        return dict(self.settings, classroom=bool(self.classroom), eligible=self._eligible(),
+                    scored=self.scored, driving=self.driving.snapshot(), simulator=self.simulator,
+                    checks=readiness(self) if idle else [], photos=photos,
                     tips=self.review.tips if idle else [], monitor=self.monitor, practice=self.practice, running=self.running, watch_only=self.watch_only, compensate=self.compensate,
                     mode=self.run_state.mode, pending=self.run_state.pending, elapsed=round(self.elapsed, 1),
                     events=events, result=self.result, message=self.message, level=self.level,

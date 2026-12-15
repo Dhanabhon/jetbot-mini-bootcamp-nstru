@@ -282,6 +282,8 @@ function show(s) {
   lastMessage = s.message;
 }
 function act(action, body) {
+  const panel = panels[active];
+  if (panel && panel.body) body = panel.body(body);
   return post("/" + active + "/" + action, body).then(s => { show(s); return s; })
     .catch(e => say("ส่งไม่สำเร็จ: " + e.message, "bad"));
 }

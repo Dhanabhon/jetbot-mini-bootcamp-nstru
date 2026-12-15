@@ -6,7 +6,7 @@ test("demo manual pulses, brakes, garage and camera", async ({
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const base = "http://127.0.0.1:18080";
+  const base = "http://127.0.0.1:18082";
   const moving = async () =>
     (await (await request.post(base + "/ping", { data: {} })).json()).state
       .moving;
@@ -49,7 +49,7 @@ test("demo manual pulses, brakes, garage and camera", async ({
 test("race practice shows decisions and stops without recording a score", async ({page}) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.goto("http://127.0.0.1:18080", {waitUntil:"domcontentloaded"});
+  await page.goto("http://127.0.0.1:18082", {waitUntil:"domcontentloaded"});
   await page.locator('button[data-panel="mission"]').click();
   await expect(page.locator("#mission_key")).toContainText("Space");
   const task = page.locator("#mission_practice");
@@ -91,7 +91,7 @@ test("offline six-class sign workshop, training and deployment", async ({page}) 
   test.setTimeout(60000);
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.goto("http://127.0.0.1:18080", {waitUntil:"domcontentloaded"});
+  await page.goto("http://127.0.0.1:18082", {waitUntil:"domcontentloaded"});
   await page.getByRole("tab", {name:"สอน AI"}).click();
   const classes = page.locator("#ai_classes button");
   const steps = page.locator("#ai_steps button");
@@ -123,10 +123,25 @@ test("offline six-class sign workshop, training and deployment", async ({page}) 
 test("demo driver, wheel trials, parking and preset route", async ({page}) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.goto("http://127.0.0.1:18080", {waitUntil:"domcontentloaded"});
+  await page.goto("http://127.0.0.1:18082", {waitUntil:"domcontentloaded"});
   await page.locator('button[data-panel="mission"]').click();
   const task = page.locator("#mission_practice");
   const profile = page.locator("#drive_profile");
+  await expect(page.locator("#drive_team")).toContainText("NSTRU");
+  await expect(profile).toBeHidden();
+  await expect(page.locator('#mission_practice option[value="route"]')).toBeDisabled();
+  await page.locator("#drive_tools summary").click();
+  await page.locator("#drive_reset").click();
+  await page.locator("#drive_defaults").click();
+  await expect(page.locator("#drive_status")).toContainText("35%");
+  await page.locator("#drive_pass").fill("invalid");
+  await page.locator("#drive_enter").click();
+  await expect(page.locator("#drive_feedback")).toContainText("ไม่ถูกต้อง");
+  await expect(profile).toBeHidden();
+  if (!process.env.STUDIO_TEST_PASSWORD) return;
+  await page.locator("#drive_pass").fill(process.env.STUDIO_TEST_PASSWORD);
+  await page.locator("#drive_enter").click();
+  await expect(profile).toBeVisible();
   await expect(profile).toHaveValue("demo");
   await profile.selectOption("standard");
   await expect(page.locator("#drive_wait")).toBeVisible();

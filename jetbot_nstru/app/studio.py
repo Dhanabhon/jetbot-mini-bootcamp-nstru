@@ -7,17 +7,26 @@ from .core import App, build_page
 from .manual import ManualPanel
 from .race_support import readiness
 from .maintenance import MaintenancePanel
-from .pid import PidPanel
+from .pid import PidPanel, update_settings
+from .classroom import Classroom
 from .teacher import Teacher
 from .race import KeyPresses, LinePanel, RacePanel as BaseRacePanel, TrimPanel
 
 
 class Tuning(PidPanel):
     title = "ตามเส้น"
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        self.driver.maximum = 1.
+        ctx.pid = update_settings(ctx.pid, {"max_speed": ctx.params.get("max_speed", .35)}, 1.)
+        self.driver.settings = dict(ctx.pid)
+
     controls = """
 <div class="presets"><button id="slow">มือใหม่</button><button id="medium">สมดุล</button>
 <button id="fast">เร็ว</button></div>
-""" + PidPanel.controls.replace("จูน PID (Module 4)", "วิ่งตามเส้น").replace(
+""" + PidPanel.controls.replace('max="0.8"', 'max="1"').replace(
+        "ความเร็วทางตรง", "เพดานกำลัง · 0.35 = 35%").replace("จูน PID (Module 4)", "วิ่งตามเส้น").replace(
         "Kp: เลี้ยวแรงตาม error", "ความไวในการเลี้ยว · Kp").replace("Kd: ลดการส่าย", "ลดอาการส่าย · Kd") + """
 <h3>โรงรถ · บันทึกชุดการขับไว้ในเครื่องนี้</h3>
 <div class="row2"><button id="keep">จำค่าชุดนี้</button><button id="undo">ย้อนค่า</button></div>
@@ -149,6 +158,10 @@ class Workshop(App):
         super().__init__(panels, ctx, clock)
         self.gate = threading.RLock()
         self.teacher = self.panels.get("signs")
+        race = self.panels.get("mission")
+        self.lesson = Classroom(self, race) if isinstance(race, BaseRacePanel) else None
+        if self.lesson:
+            race.classroom = self.lesson
         if isinstance(self.teacher, Teacher):
             self.teacher.race = self.panels["mission"]
 
@@ -170,10 +183,20 @@ class Workshop(App):
                 race = self.panels["mission"]
                 with race._lock:
                     race._finish("หยุดขณะพัก", False)
-            return super().handle(path, data)
+            if self.lesson:
+                reply = self.lesson.guard(path, data)
+                if reply is not None:
+                    return reply
+            reply = super().handle(path, data)
+            if self.lesson and self.lesson.token and not self.lesson.busy() and (
+                    path == "/halt" or self.active != "mission"):
+                self.lesson.lock()
+            return reply
 
     def step(self, frame, now, fps):
         with self.gate:
+            if self.lesson:
+                self.lesson.expire()
             return super().step(frame, now, fps)
 
 
@@ -479,6 +502,10 @@ def studio_page(title, panels, device_id, demo=False):
         if (hadToken) verify();
         """)
         prefix += "const hadToken=!!localStorage.getItem('controller-'+studioId);\n"
+    page = page.replace("function activate(r) {", """function activate(r) {
+      if(r.active!=="mission" && $("drive_pass")){
+        $("drive_pass").value="";$("drive_tools").open=false;$("drive_check").hidden=true;
+      }""")
     page = page.replace("DEMO · ", "ทดลอง ").replace(" · บันทึกชั่วคราว", " (บันทึกชั่วคราว)")
     page = page.replace("↑ W", "W เดินหน้า").replace("← A", "A ซ้าย").replace("D →", "D ขวา").replace("↓ S", "S ถอย")
     page = page.replace("จอแสดงผล ↗", "จอผู้ชม")
@@ -487,6 +514,6 @@ def studio_page(title, panels, device_id, demo=False):
                         "สนามจำลอง · กด Start เพื่อเริ่ม ล้างตัวเลือกดูอย่างเดียวเพื่อให้รถจำลองเคลื่อนที่" if demo else
                         "กด KEY1 เพื่อเริ่มหรือพัก เวลายังเดินต่อเมื่อพัก กดค้าง 2 วินาทีเพื่อล้างเวลา")
     if not demo:
-        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 3</small><p id="mission_task"')
+        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 4</small><p id="mission_task"')
     tooltip = (Path(__file__).resolve().parents[2] / "desktop/src/tooltip.js").read_text(encoding="utf-8")
     return page.replace("<script>", "<script>" + prefix + hints(demo) + tooltip, 1).encode()

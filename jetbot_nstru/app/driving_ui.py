@@ -14,8 +14,19 @@ CONTROLS = """
 #drive_steps label{display:flex;align-items:center;gap:5px;margin:0}
 #drive_steps select{flex:1;min-width:0}
 #drive_profile{width:100%}
+#drive_team{border-inline-start:3px solid var(--accent);padding:4px 12px;margin:10px 0}
+#drive_tools summary{color:var(--muted);padding:8px 0}
+#drive_tools button{margin:4px 0}
+#drive_tools input{width:100%}
+#drive_status{font-weight:600}
 </style>
 <div id="drive_setup">
+<div id="drive_team" hidden>
+<strong>NSTRU · มาตรฐานเดียวกันทุกทีม</strong>
+<p id="drive_status"></p>
+<p class="hint">หยุด 0.5 วินาทีที่แยก · จัดแนวหลังเลี้ยว · ค้นหาเส้นสูงสุด 0.5 วินาที</p>
+</div>
+<div id="drive_modes" hidden>
 <label>รูปแบบการขับ<select id="drive_profile">
 <option value="demo">Demo • สาธิตแบบค่อยเป็นค่อยไป</option>
 <option value="standard">Standard • ฝึกจูน</option>
@@ -23,6 +34,26 @@ CONTROLS = """
 <p id="drive_info" class="hint"></p>
 <label class="row" id="drive_find"><input id="drive_search" type="checkbox"> ค้นหาเส้นเมื่อหลุดเล็กน้อย (หมุนได้ถึง 0.5 วินาที)</label>
 <label class="row" id="drive_think"><input id="drive_wait" type="checkbox"> หยุดคิดครึ่งวินาทีที่แยก</label>
+</div>
+<p id="drive_score" hidden></p>
+<details id="drive_tools" hidden>
+<summary>คืนค่าจูน / โหมดวิทยากร</summary>
+<div id="drive_student">
+<button id="drive_reset">คืนค่าจูนเริ่มต้น NSTRU</button>
+<div id="drive_check" hidden>
+<p>คืนค่า PID กำลัง 35% ล้อ เส้น ภารกิจ และการอ่านป้ายบนรถคันนี้ ต้องสอบเทียบล้อและเลือกโมเดลใหม่ รูปและโมเดลยังอยู่</p>
+<div class="row2"><button id="drive_cancel">ยกเลิก</button><button id="drive_defaults">ยืนยันคืนค่า</button></div>
+</div>
+<label>รหัสวิทยากร<input id="drive_pass" type="password" maxlength="128" autocomplete="off"></label>
+<button id="drive_enter">เปิดโหมดวิทยากร</button>
+</div>
+</details>
+<div id="drive_staff" hidden>
+<strong>วิทยากร · ไม่นับคะแนน</strong>
+<p class="hint">เปิดให้ตั้งค่า 5 นาที เมื่อหมดเวลาระหว่างวิ่งให้จบรอบก่อนกลับ NSTRU</p>
+<button id="drive_exit">กลับโหมด NSTRU</button>
+</div>
+<p id="drive_feedback" role="status"></p>
 <div id="drive_route" hidden>
 <strong>เส้นทางวิทยากร ใช้คำสั่งตามลำดับแทนป้าย ไม่นับคะแนน</strong>
 <p class="hint">นับทุกจุดเขียว รวมแยกตรง จบด้วย P เสมอ</p>
@@ -51,6 +82,29 @@ CONTROLS = """
 """
 
 SCRIPT = """
+let lessonKey="";
+function missionBody(body){return lessonKey?{...body,_lesson:lessonKey}:body;}
+$("drive_reset").onclick=()=>$("drive_check").hidden=false;
+$("drive_cancel").onclick=()=>$("drive_check").hidden=true;
+$("drive_defaults").onclick=async()=>{
+  $("drive_check").hidden=true;
+  if(await act("defaults",{confirm:true}))$("drive_feedback").textContent="คืนค่าแล้ว เลือกโมเดลใหม่ก่อนแข่ง";
+};
+$("drive_enter").onclick=async()=>{
+  const password=$("drive_pass").value;
+  $("drive_pass").value="";
+  $("drive_feedback").textContent="";
+  try{
+    const s=await post("/mission/unlock",{password});
+    lessonKey=s.lesson;
+    if(active==="mission")show(s);
+    $("drive_tools").open=false;
+  }catch(e){$("drive_feedback").textContent=e.message;}
+};
+$("drive_pass").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("drive_enter").click();}};
+$("drive_exit").onclick=async()=>{
+  if(await act("lock")){lessonKey="";$("drive_feedback").textContent="";}
+};
 const driveNames={LEFT:"ซ้าย",RIGHT:"ขวา",STRAIGHT:"ตรง",PARKING:"P จอด"};
 let routeDraft=null, driveBusy=false;
 function buildRoute(){
@@ -82,6 +136,23 @@ $("drive_confirm").onclick=()=>act("confirm_motor");
 $("drive_offset").oninput=e=>act("set",{park_offset:Number(e.target.value)});
 function drivingShow(s,locked){
   const d=s.driving, route=s.practice==="route", wizard=s.practice==="calibrate", demo=d.profile==="demo";
+  const team=d.profile==="nstru", staff=s.classroom&&!team;
+  if(team)lessonKey="";
+  if(locked||!team){
+    $("drive_pass").value="";
+    $("drive_check").hidden=true;
+    $("drive_tools").open=false;
+  }
+  $("drive_team").hidden=!team;
+  $("drive_tools").hidden=!team||!!locked;
+  $("drive_staff").hidden=!staff;
+  $("drive_modes").hidden=team||(staff&&!lessonKey);
+  $("drive_score").hidden=!s.classroom;
+  $("drive_score").textContent=s.eligible?(s.simulator?"จำลองรอบแข่งขัน · AI":"รอบแข่งขัน · AI"):
+    (team&&s.practice==="full"&&!s.watch_only?"รอบซ้อม · ไม่นับคะแนน เลือก AI ในหน้าสอน AI เพื่อแข่ง":"รอบซ้อม · ไม่นับคะแนน");
+  $("drive_status").textContent="เพดานกำลัง "+d.ceiling+"% · ปรับได้ที่ตามเส้น";
+  const routeOption=$("mission_practice").querySelector('option[value="route"]');
+  if(routeOption)routeOption.disabled=routeOption.hidden=team||!lessonKey;
   $("drive_profile").value=d.profile;
   $("drive_info").textContent=(demo?"หยุดคิด 0.5 วินาที จัดแนวหลังเลี้ยว":d.profile==="standard"?"เลือกหยุดคิดได้":"ผ่านแยกโดยไม่หยุดคิด")+" กำลังสูงสุด "+d.ceiling+"%";
   $("drive_find").hidden=!demo||route||wizard;

@@ -113,6 +113,7 @@ const STEP = {
   CROSS: "ถึงสี่เหลี่ยมเขียว → วิ่งข้ามจุดตัด", TURN_LEFT: "เลี้ยวซ้ายที่จุดตัด", TURN_RIGHT: "เลี้ยวขวาที่จุดตัด",
   STOP_WAIT: "หยุดนิ่ง 3 วินาทีที่ป้าย STOP", PARK_APPROACH: "เข้าจอดที่ PARKING", DONE: "จอดแล้ว จบภารกิจ",
 };
+let unscored = false;
 let base = 0, baseAt = 0, shown = 0, running = false, bonus = 0, offline = false;
 let last = {signs: 0, stops: 0, parked: false};
 
@@ -142,8 +143,11 @@ function render(s) {
   running = m.running;
   base = m.running || !m.result ? m.elapsed : m.result.elapsed;
   baseAt = performance.now();
-  const b = m.bonus;
-  bonus = 2 * b.signs + 2 * b.stops + (b.parked ? 3 : 0);
+  unscored = m.classroom && !m.scored;
+  const b = unscored ? {signs:0,stops:0,parked:false} : m.bonus;
+  for (const id of ["l_signs","r_signs","l_stop","r_stop"]) $(id).hidden=!!m.classroom;
+  if(m.classroom && unscored)$("c_mode").textContent+=" · ไม่นับคะแนน";
+  bonus = (m.classroom ? 0 : 2 * b.signs + 2 * b.stops) + (b.parked ? 3 : 0);
   $("r_signs").textContent = b.signs ? "−2 × " + b.signs : "0";
   $("r_stop").textContent = b.stops ? "−" + 2 * b.stops : "0";
   $("r_park").textContent = b.parked ? "−3" : "0";
@@ -158,7 +162,7 @@ function tick() {  // the timer runs smoothly between polls
   const t = running ? Math.max(shown, base + (performance.now() - baseAt) / 1000) : base;
   shown = t;
   $("r_time").textContent = seconds(t);
-  $("r_net").textContent = seconds(t - bonus);
+  $("r_net").textContent = unscored ? "—" : seconds(t - bonus);
   $("oled_t").textContent = "t = " + t.toFixed(1) + " s";
   requestAnimationFrame(tick);
 }

@@ -64,6 +64,8 @@ class Driving:
         return min(maximum, .40) if self.profile == "standard" else maximum
 
     def configure(self, cfg):
+        if self.profile == "nstru":
+            return cfg._replace(demo=True, think=.5, align=True, search=True, sign_timeout=7.)
         demo = self.profile == "demo"
         pause = demo or (self.profile == "standard" and self.wait)
         return cfg._replace(demo=demo, think=.5 if pause else 0., align=True,
@@ -104,7 +106,7 @@ class Driving:
         if not motors:
             self.launch_at = None
             return None
-        if self.values and self.profile == "demo":
+        if self.values and self.profile in ("demo", "nstru"):
             pivot = motors[0]*motors[1] < 0
             if self.launch_at is None or pivot:
                 self.launch_at = now

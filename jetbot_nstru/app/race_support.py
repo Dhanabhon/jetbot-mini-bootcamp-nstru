@@ -137,7 +137,7 @@ def readiness(panel):
             check("ทดสอบล้อ", "ลดกำลังให้ไม่เกิน PID", "bad")
         if panel.watch_only:
             check("ทดสอบล้อ", "ปิดดูอย่างเดียว", "bad")
-    elif panel.driving.profile == "demo" and max(panel.driving.values.values(), default=0) > round(ctx.pid["max_speed"]*100):
+    elif panel.driving.profile in ("demo", "nstru") and max(panel.driving.values.values(), default=0) > round(ctx.pid["max_speed"]*100):
         check("ตั้งล้อ", "กำลังขั้นต่ำสูงกว่าเพดาน PID", "bad")
     if panel.practice not in ("sign", "calibrate"):
         lost = m.get("shape", "lost") == "lost"

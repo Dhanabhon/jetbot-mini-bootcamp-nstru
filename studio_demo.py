@@ -146,7 +146,7 @@ class DemoRace(RacePanel):
         return state
 
 
-def serve(directory, launch=False):
+def serve(directory, launch=False, port=18080):
     title = "DEMO · สนามจำลอง · บันทึกชั่วคราว"
     ctx = Context({}, save=lambda **data: ctx.params.update(data), battery=lambda: 12.1)
     teacher = Teacher(ctx, directory, demo=True)
@@ -166,12 +166,12 @@ def serve(directory, launch=False):
             return {}
         return app.handle(path, data)
 
-    with MjpegServer(port=18080, bind="127.0.0.1", page=studio_page(title, panels, "demo-local", demo=True), on_post=handle,
+    with MjpegServer(port=port, bind="127.0.0.1", page=studio_page(title, panels, "demo-local", demo=True), on_post=handle,
                      on_get=lambda path: discovery.get(path) or live(path)) as server:
-        print("DEMO http://127.0.0.1:18080/   Ctrl+C to stop", flush=True)
+        print(f"DEMO http://127.0.0.1:{port}/   Ctrl+C to stop", flush=True)
         if launch:
             import webbrowser
-            webbrowser.open("http://127.0.0.1:18080/")
+            webbrowser.open(f"http://127.0.0.1:{port}/")
         last = time.monotonic()
         while True:
             now = time.monotonic()
@@ -198,6 +198,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--open", action="store_true", help="Open the demo in your browser")
     parser.add_argument("--child", action="store_true")
+    parser.add_argument("--port", type=int, default=18080)
     args = parser.parse_args()
     if args.child:
         def parent_watch():
@@ -207,6 +208,6 @@ if __name__ == "__main__":
         threading.Thread(target=parent_watch, daemon=True).start()
     try:
         with tempfile.TemporaryDirectory() as folder:
-            serve(folder, args.open)
+            serve(folder, args.open, args.port)
     except KeyboardInterrupt:
         pass

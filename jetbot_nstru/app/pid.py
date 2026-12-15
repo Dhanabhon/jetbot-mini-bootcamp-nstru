@@ -13,13 +13,15 @@ HEARTBEAT_TIMEOUT = 1.5  # s without a ping from the page before the motors stop
 LOST_LINE_STOP = 2.0  # s of no line before the motors stop
 
 
-def update_settings(settings, data):
+def update_settings(settings, data, maximum=.8):
     """New settings with the browser's values clamped to LIMITS; min_speed never exceeds max_speed."""
     merged = dict(settings)
     for key, value in data.items():
         if key not in LIMITS:
             raise ValueError("unknown setting: {}".format(key))
         low, high = LIMITS[key]
+        if key == "max_speed":
+            high = maximum
         merged[key] = round(min(high, max(low, float(value))), 3)
     merged["min_speed"] = min(merged["min_speed"], merged["max_speed"])
     return merged
@@ -29,6 +31,7 @@ class Driver:
     """Settings and the run/stop switch, shared between the web server thread and the drive loop."""
 
     def __init__(self, settings, save, clock=time.monotonic):
+        self.maximum = .8
         self.settings = settings
         self.running = False
         self.message = ""
@@ -46,7 +49,7 @@ class Driver:
         with self._lock:
             self._last_ping = self._clock()
             if path == "/set":
-                self.settings = update_settings(self.settings, data)
+                self.settings = update_settings(self.settings, data, self.maximum)
             elif path == "/start":
                 self.running, self.message, self._lost_since = True, "", None
             elif path == "/stop":
@@ -166,6 +169,10 @@ setInterval(() => {
                 self.steer = 0.0
             self.steer, speed = steer_and_speed(result, self.pid, settings, self.steer, dt)
             motors = mix_motors(speed, self.steer, self.ctx.trim)
+            if self.driver.maximum == 1.:
+                limit = settings["max_speed"]
+                scale = limit / max(limit, abs(motors[0]), abs(motors[1]))
+                motors = tuple(v*scale for v in motors)
         self.moving = drive
         left, right = motors or (0.0, 0.0)
         state = VizState(fsm_state="RUN" if drive else "STOP", line_roi=result.roi_box, cx=result.cx, cy=result.cy,
