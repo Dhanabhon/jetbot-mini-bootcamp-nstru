@@ -136,6 +136,7 @@ class MissionPanel(Panel):
 #mission_monitor{line-height:1.6;font-variant-numeric:tabular-nums}
 #mission_monitor td:last-child{text-align:right}
 #mission_pending,#mission_mode{color:var(--accent)}
+#mission_issue{border-left:4px solid var(--race-warning);padding:8px 12px;line-height:1.55}
 #mission_why{margin:0;color:var(--text)}
 </style>
 <label>เลือกภารกิจ<select id="mission_practice">
@@ -147,6 +148,7 @@ class MissionPanel(Panel):
 """ + driving_ui.CONTROLS + """
 """ + race_ui.CHECKS + """
 <div class="row2"><button class="go" id="mission_start">Start</button><button class="halt" id="mission_stop">Stop (Space)</button></div>
+<div id="mission_issue" role="status" hidden></div>
 <div id="race_path" hidden><strong id="race_count"></strong><p id="race_actions"></p></div>
 <p class="big" id="mission_time" aria-label="เวลาที่วิ่ง">0.0 s</p>
 <table id="mission_monitor">
@@ -154,7 +156,7 @@ class MissionPanel(Panel):
   <tr><td>วิธีอ่าน</td><td id="mission_reader"></td></tr>
   <tr><td>ภาพล่าสุด</td><td id="mission_sign"></td></tr>
   <tr><td>ยืนยัน</td><td id="mission_votes"></td></tr>
-  <tr><td>ป้ายที่อ่านไว้</td><td><b id="mission_pending">-</b></td></tr>
+  <tr><td>คำสั่งที่จำไว้</td><td><b id="mission_pending">-</b></td></tr>
   <tr><td>เส้น / จุดเขียว</td><td id="mission_shape"></td></tr>
   <tr><td>ล้อซ้าย · ขวา / FPS</td><td id="mission_power"></td></tr>
 </table>
@@ -179,7 +181,7 @@ class MissionPanel(Panel):
 <button class="save" id="mission_save">บันทึก (แรงดันแบตตอนนี้เป็นค่าอ้างอิง)</button>
 """
     script = driving_ui.SCRIPT + race_ui.SCRIPT + "const raceRanges=" + json.dumps(list(LIMITS)) + """;
-const raceLabels={THINK:"หยุดตัดสินใจ",SEARCH:"ค้นหาเส้น",ALIGN:"จัดแนวรถ",LEFT:"ซ้าย", RIGHT:"ขวา", STOP:"หยุด", PARKING:"จอด", STRAIGHT:"ตรง", FOLLOW:"ตามเส้น", CROSS:"ข้ามแยก", TURN_LEFT:"หมุนซ้าย", TURN_RIGHT:"หมุนขวา", PARK_APPROACH:"หาเส้น T", PARK_OFFSET:"ขยับเข้าจอด", DONE:"จอดแล้ว", FAILED:"หาเส้นไม่พบ", STOP_WAIT:"หยุดรอ"};
+const raceLabels={THINK:"หยุดตัดสินใจ",SEARCH:"ค้นหาเส้น",ALIGN:"จัดแนวรถ",LEFT:"ซ้าย", RIGHT:"ขวา", STOP:"หยุด", PARKING:"จอด", STRAIGHT:"ตรง", FOLLOW:"ตามเส้น", CROSS:"ข้ามแยก", TURN_LEFT:"หมุนซ้าย", TURN_RIGHT:"หมุนขวา", PARK_APPROACH:"หาเส้น T", PARK_OFFSET:"ขยับเข้าจอด", DONE:"จอดแล้ว", FAILED:"หยุดตรวจเส้นทาง", STOP_WAIT:"หยุดรอ"};
 const raceTasks={route:"เส้นทางกำหนดโดยวิทยากร",calibrate:"ทดสอบล้อทีละขั้น",nstru:"สนามซ้อม NSTRU มีป้ายซ้าย ขวา และ P จุดเขียวที่ไม่มีป้ายให้ตรงไป",full:"อ่านป้ายก่อนถึงจุดเขียว ถ้าไม่มีป้ายให้ตรงไป",line:"วางบนทางตรงที่มีระยะเหลือพอ",cross:"เริ่มก่อนจุดเขียว หยุดเมื่อข้ามแยก",left:"เริ่มก่อนจุดเขียว ฝึกซ้ายโดยไม่ต้องมีป้าย",right:"เริ่มก่อนจุดเขียว ฝึกขวาโดยไม่ต้องมีป้าย",sign:"ยกป้ายให้กล้องดู มอเตอร์จะไม่หมุน",park:"วางรถบนเส้นหลังจุดเขียวสุดท้าย หันหน้าเข้าเส้น T"};
 $("mission_practice").onchange=e=>act("set",{practice:e.target.value});
 panels.mission = {body:missionBody,show(s) {
@@ -202,7 +204,13 @@ panels.mission = {body:missionBody,show(s) {
   $("mission_reader").textContent=s.practice==="route"?"เส้นทางวิทยากร":s.practice==="calibrate"?"ปิดระหว่างทดสอบ":(m.reader||"classic").toUpperCase()+(m.slot?" ช่อง "+m.slot:"");
   $("mission_sign").textContent=m.sign?(raceLabels[m.sign]||m.sign)+" "+m.confidence+"%":"ไม่มีป้าย";
   $("mission_votes").textContent=(m.votes||0)+" / "+(m.window||7)+" ภาพ (ต้องการ "+(m.need||4)+")";
-  $("mission_pending").textContent=s.pending?raceLabels[s.pending]+(s.mode==="FOLLOW"?" อีก "+m.ttl+" วินาที":""):"—";
+  const waiting=["FOLLOW","SEARCH","ALIGN"].includes(s.mode);
+  const remembered=s.running && s.pending && (waiting || s.mode==="THINK") && !s.turning;
+  $("mission_pending").textContent=remembered
+    ? s.pending+" · "+(raceLabels[s.pending]||s.pending)+(waiting?" · เหลือ "+m.ttl+" วินาที":" · ถึงจุดเขียว")
+    : s.running && s.mode==="THINK"?"ตรงไป · ไม่มีคำสั่ง":"—";
+  $("mission_issue").hidden=!s.failure;
+  $("mission_issue").textContent=s.failure?"สาเหตุที่หยุด · "+s.failure:"";
   const shapes={lost:"เส้นหาย",cross:"เส้นตัด",wide:"เส้นกว้าง",lane:"เส้นตรง",curve:"โค้ง",T:"เส้น T"};
   $("mission_shape").textContent=(shapes[m.shape]||"—")+" / "+(m.green==null?"ไม่พบ":Math.round(100*m.green)+"%"+(m.green_frames?" ("+m.green_frames+" ภาพ)":""));
   const wheels=s.running&&m.wheels?m.wheels:[0,0];
@@ -345,6 +353,12 @@ $("mission_save").addEventListener("click", () => act("save"));
                                                motor_right=right, fps=fps))
         return picture, motors
 
+    @property
+    def motor_stop_at(self):
+        if self.running and self.run_state.mode == fsm.PARK_OFFSET:
+            return self.run_state.entered_at + self.cfg.park_offset
+        return None
+
     def _advance(self, observation, line_result, now):
         """One FSM step under the lock. Returns (command, motors); motors are None when watching only."""
         if self.started is None:
@@ -413,7 +427,12 @@ $("mission_save").addEventListener("click", () => act("save"));
                 self._event("GO", self.run_state.after_cross or "ตรงไป")
                 if task == "route":
                     self.driving.index += 1
-        if self.run_state.locked or mode not in (FOLLOW, fsm.THINK) or previous.mode not in (FOLLOW, fsm.THINK):
+        # Start a fresh vote on entry to recovery so a conflicting sign can stop the car.
+        recovering = (fsm.SEARCH, fsm.ALIGN)
+        checking = (previous.mode in recovering and mode in recovering and
+                    self.run_state.pending and not self.run_state.turn_direction)
+        if not checking and (self.run_state.locked or mode not in (FOLLOW, fsm.THINK)
+                             or previous.mode not in (FOLLOW, fsm.THINK)):
             self.voter.reset()
         if mode != FOLLOW or self.run_state.locked:
             self.marker = Marker()
@@ -428,7 +447,8 @@ $("mission_save").addEventListener("click", () => act("save"));
             limit = min(limit, max(abs(command.left), abs(command.right)))
         if mode == FOLLOW:
             # Begin slowing on the first candidate, before majority voting.
-            if self.monitor["sign"] or self.monitor["candidate"] or self.run_state.pending:
+            if ((self.monitor["sign"] and not detail) or self.monitor["candidate"]
+                    or self.run_state.pending):
                 limit = min(limit, self.cfg.sign_speed)
             if self.marker.count or self.run_state.locked:
                 limit = min(limit, self.cfg.approach_speed)
@@ -456,15 +476,16 @@ $("mission_save").addEventListener("click", () => act("save"));
         if self.wide_since is not None and now - self.wide_since >= 1.0:
             self._fault("เห็นแต่เส้นกว้างนานเกินไป ตรวจกรอบภาพและสีเส้น")
         elif mode == fsm.FAILED:
-            self._fault({"PARK ANGLE": "รถยังไม่ตรงก่อนถึง T ตรวจแนวทางเข้าจอด",
+            self._fault({"CHECK GAP": "จุดเขียวอยู่ใกล้กันเกินไป อาจข้ามแยก ลองลดความเร็วก่อนจุดเขียว",
+                         "PARK ANGLE": "รถยังไม่ตรงก่อนถึง T ตรวจแนวทางเข้าจอด",
                          "SIGN CONFLICT": "พบป้ายขัดกัน ตรวจป้ายที่แยกนี้",
-                         "SIGN TIME": "จำป้ายนานเกินกำหนด วางใหม่ก่อนป้าย",
+                         "SIGN TIME": "ป้ายหมดอายุ ตรวจระยะจากป้ายถึงจุดเขียว",
                          "SEARCH LOST": "ค้นหาเส้นไม่สำเร็จ วางรถใหม่",
                          "ALIGN POWER": "กำลังหมุนที่สอบเทียบสูงกว่าค่าที่อนุญาต ตรวจค่าเลี้ยวและเพดานกำลัง",
                          "ALIGN LOST": "จัดแนวไม่สำเร็จ ตรวจมุมล้อและเส้นทาง",
                          "CHECK ROAD": "ไม่เห็นทางขณะหยุดตัดสินใจ",
                          "CHECK P": "พบเส้น T แต่ยังไม่ยืนยันการเข้าจอด ตรวจป้าย P และจุดเขียว",
-                         "TURN LOST": "หมุนแล้วไม่พบเส้นใหม่", "LOST STOP": "ไม่เห็นเส้นหลังหยุดรอ"}.get(
+                         "TURN LOST": "หมุนแล้วไม่พบเส้นใหม่ ตรวจความเร็วหมุนและเวลาข้ามแยก", "LOST STOP": "ไม่เห็นเส้นหลังหยุดรอ"}.get(
                 command.display, "ตรวจเส้นทางเข้าจอดและเส้น T"))
         elif mode == DONE:
             self._finish("จบภารกิจ", finished=True)
@@ -474,6 +495,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         elif self.time_limit is not None and self.elapsed >= self.time_limit:
             self._finish("หมดเวลา", finished=False)
         elif self.lost_since is not None and now-self.lost_since > LOST_LINE_STOP:
+            self.review.failure = "ไม่เห็นเส้นนานเกินกำหนด ลองลดความเร็วและตรวจกรอบมองเส้น"
             self._lost_line()
         return command, None if (self.watch_only or not self.running) else motors
 
@@ -481,6 +503,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.events.append((round(self.elapsed, 2), mode, text))
 
     def _fault(self, message):
+        self.review.failure = message
         self._finish(message, False)
 
     # ---- helpers (call with the lock held) -----------------------------------------------------------------
@@ -560,6 +583,10 @@ $("mission_save").addEventListener("click", () => act("save"));
 
     def _finish(self, message, finished):
         self.running = False
+        if finished:
+            self.review.failure = ""
+        elif not self.review.failure:
+            self.review.failure = message
         if (self.classroom and self.classroom.sets and self.practice == "full" and
                 self.driving.profile == "nstru" and not self.watch_only and self.started is not None):
             self.classroom.sets.record(self.elapsed, finished, getattr(self, "replacements", 0), self.scored)
@@ -652,6 +679,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         return dict(self.settings, presets=sets.summary() if sets and idle else [], classroom=bool(self.classroom), eligible=self._eligible(),
                     scored=self.scored, rehearsal=self.rehearsal, junctions=self.junctions[:], driving=self.driving.snapshot(), simulator=self.simulator,
                     checks=readiness(self) if idle else [], photos=photos,
+                    turning=bool(self.run_state.turn_direction),
+                    failure=self.review.failure if not self.running and not getattr(self, "armed", False) else "",
                     tips=self.review.tips if idle else [], monitor=self.monitor, practice=self.practice, running=self.running, watch_only=self.watch_only, compensate=self.compensate,
                     mode=self.run_state.mode, pending=self.run_state.pending, elapsed=round(self.elapsed, 1),
                     events=events, result=self.result, message=self.message, level=self.level,

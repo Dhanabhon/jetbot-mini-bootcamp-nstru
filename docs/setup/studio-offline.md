@@ -6,7 +6,7 @@ nav_order: 4
 
 # ติดตั้ง JetBot Studio แบบออฟไลน์
 
-**สำหรับทีมงาน NSTRU · JetBot Mini · Studio 0.5.0 Beta 6 · Universal Installer r10**
+**สำหรับทีมงาน NSTRU · JetBot Mini · Studio 0.5.0 Beta 7 · Universal Installer r11**
 
 **ใบติดตั้งทีละคัน** เลือก[แบบ A4 หน้าเดียวสำหรับกรอกเลขรถเอง](../assets/jetbot-studio-offline-one-th.pdf) หรือ[ชุดพร้อมพิมพ์ 7 คัน สำหรับรถ 01–04 และ 06–08](../assets/jetbot-studio-offline-teams-th.pdf) พิมพ์ด้านเดียวแล้ววางประจำรถแต่ละคัน
 
@@ -20,9 +20,9 @@ nav_order: 4
 
 | ไฟล์ที่นำไปด้วย | ใช้ทำอะไร |
 | --- | --- |
-| [JetBot-Studio-0.5-Robot-Universal-r10.setup.run](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/download/studio-v0.5.0-beta.6/JetBot-Studio-0.5-Robot-Universal-r10.setup.run) | ตัวติดตั้งฝั่งรถ ประมาณ 42 MiB ใช้ไฟล์เดียวกันทุกคัน |
-| [SHA256SUMS](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/download/studio-v0.5.0-beta.6/SHA256SUMS) | รายการตรวจความถูกต้องของไฟล์ |
-| [JetBot-Studio-0.5-Windows-x64-Setup.exe](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/download/studio-v0.5.0-beta.6/JetBot-Studio-0.5-Windows-x64-Setup.exe) | ตัวติดตั้งบน PC ของทีม ใช้กับ Windows 11 x64 |
+| [JetBot-Studio-0.5-Robot-Universal-r11.setup.run](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/download/studio-v0.5.0-beta.7/JetBot-Studio-0.5-Robot-Universal-r11.setup.run) | ตัวติดตั้งฝั่งรถ ประมาณ 42 MiB ใช้ไฟล์เดียวกันทุกคัน |
+| [SHA256SUMS](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/download/studio-v0.5.0-beta.7/SHA256SUMS) | รายการตรวจความถูกต้องของไฟล์ |
+| [JetBot-Studio-0.5-Windows-x64-Setup.exe](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/download/studio-v0.5.0-beta.7/JetBot-Studio-0.5-Windows-x64-Setup.exe) | ตัวติดตั้งบน PC ของทีม ใช้กับ Windows 11 x64 |
 
 คัดลอกคู่มือ PDF ใส่แฟลชไดรฟ์ด้วย คงชื่อไฟล์เดิมไว้ ไม่ต้องแตกไฟล์ .run หรือดาวน์โหลดซอร์สโค้ด
 
@@ -65,19 +65,19 @@ cd ~/Downloads
 **คำสั่งที่ 2 · ตรวจว่าไฟล์ติดตั้งตรงกับต้นฉบับ**
 
 ```bash
-grep -F 'Universal-r10.setup.run' SHA256SUMS | sha256sum -c -
+grep -F 'Universal-r11.setup.run' SHA256SUMS | sha256sum -c -
 ```
 
 พิมพ์ทั้งบรรทัดรวมเครื่องหมายขีดตั้ง `|` และขีดสั้น `-` ตัวสุดท้าย แล้วกด Enter ครั้งเดียว
 
-**เมื่อสำเร็จ** เห็น `JetBot-Studio-0.5-Robot-Universal-r10.setup.run: OK`
+**เมื่อสำเร็จ** เห็น `JetBot-Studio-0.5-Robot-Universal-r11.setup.run: OK`
 
-**ถ้าไม่เห็น `OK`** ตรวจชื่อไฟล์ทั้งสองว่าไม่มีส่วนต่อท้าย เช่น `(1)` หรือ `.txt` หากขึ้น `FAILED` ให้คัดลอกไฟล์จากชุด Beta 6 ใหม่แล้วตรวจซ้ำ <strong class="studio-alert">ห้ามรันตัวติดตั้งจนกว่าจะผ่าน</strong>
+**ถ้าไม่เห็น `OK`** ตรวจชื่อไฟล์ทั้งสองว่าไม่มีส่วนต่อท้าย เช่น `(1)` หรือ `.txt` หากขึ้น `FAILED` ให้คัดลอกไฟล์จากชุด Beta 7 ใหม่แล้วตรวจซ้ำ <strong class="studio-alert">ห้ามรันตัวติดตั้งจนกว่าจะผ่าน</strong>
 
 **คำสั่งที่ 3 · ตรวจระบบโดยยังไม่ติดตั้ง**
 
 ```bash
-bash JetBot-Studio-0.5-Robot-Universal-r10.setup.run --check
+bash JetBot-Studio-0.5-Robot-Universal-r11.setup.run --check
 ```
 
 **ผลช่วงแรก** เห็น `robot.tar.gz: OK` หมายถึงไฟล์ภายในผ่านการตรวจ ต้องรอผลบรรทัดท้ายด้วย
@@ -93,7 +93,7 @@ bash JetBot-Studio-0.5-Robot-Universal-r10.setup.run --check
 **คำสั่งที่ 4 · รันตัวติดตั้งจริง** พิมพ์บรรทัดนี้แล้วกด Enter ใช้บัญชี `jetson` โดยไม่เติม `sudo` หรือ `--check`
 
 ```bash
-bash JetBot-Studio-0.5-Robot-Universal-r10.setup.run
+bash JetBot-Studio-0.5-Robot-Universal-r11.setup.run
 ```
 
 **ผลที่คาด** เห็น `robot.tar.gz: OK` อีกครั้ง จากนั้นโปรแกรมจะหยุดรอชื่อรถหรือแสดงเมนูสำหรับรถที่เคยติดตั้ง เลือกทำเฉพาะกรณีที่ตรงกับจอ
@@ -112,7 +112,7 @@ Wi-Fi `JETBOT-____`　 <strong class="studio-alert">รหัส Wi-Fi .........
 
 ### ถ้าเจอเมนู Upgrade หรือ Repair
 
-แสดงว่ารถเคยติดตั้ง Studio แล้ว ตรวจชื่อรถก่อนเลือก ถ้าเป็น 0.5 Beta 1–5 เลือก 1 Repair เพื่อลง Beta 6
+แสดงว่ารถเคยติดตั้ง Studio แล้ว ตรวจชื่อรถก่อนเลือก ถ้าเป็น 0.5 Beta 1–6 เลือก 1 Repair เพื่อลง Beta 7
 
 | เลือก | ผลที่เกิดขึ้น |
 | --- | --- |
@@ -171,7 +171,7 @@ journalctl -u jetbot-studio.service -b -n 50 --no-pager
 
 หลังติดตั้งเสร็จ เปิด **LXTerminal บนรถคันนั้น** พิมพ์บรรทัดนี้แล้วกด Enter ใช้ได้จากทุกโฟลเดอร์ แม้รถกำลังต่อ LAN อยู่ คำสั่งนี้อ่านรหัสที่บันทึกไว้โดยไม่เปลี่ยนรหัสหรือสลับเครือข่าย
 
-🔴 <strong class="studio-alert studio-password">ดูรหัส Wi-Fi ของรถที่ติดตั้งด้วย r10</strong>
+🔴 <strong class="studio-alert studio-password">ดูรหัส Wi-Fi ของรถที่ติดตั้งด้วย r11</strong>
 
 ```bash
 sudo nmcli -s -g 802-11-wireless-security.psk con show nstru-hotspot
@@ -179,7 +179,7 @@ sudo nmcli -s -g 802-11-wireless-security.psk con show nstru-hotspot
 
 **ถ้าถามรหัส sudo** พิมพ์รหัส Linux ของ `jetson` แล้วกด Enter ระหว่างพิมพ์จะไม่เห็นตัวอักษร
 
-**ผลที่คาด** <strong class="studio-alert">รหัส Wi-Fi ปรากฏบนบรรทัดเดียว</strong>โดยไม่มีคำว่า `Password` นำหน้า สำหรับ Hotspot ใหม่จาก r10 จะเป็นตัวเลข 8 หลัก ส่วนโปรไฟล์เดิมอาจใช้รูปแบบอื่น จดให้ครบรวมศูนย์ด้านหน้า ปิด LXTerminal และเก็บรหัสไว้เฉพาะทีม <strong class="studio-alert">อย่าแชร์ภาพหน้าจอที่เห็นรหัส</strong>
+**ผลที่คาด** <strong class="studio-alert">รหัส Wi-Fi ปรากฏบนบรรทัดเดียว</strong>โดยไม่มีคำว่า `Password` นำหน้า สำหรับ Hotspot ใหม่จาก r11 จะเป็นตัวเลข 8 หลัก ส่วนโปรไฟล์เดิมอาจใช้รูปแบบอื่น จดให้ครบรวมศูนย์ด้านหน้า ปิด LXTerminal และเก็บรหัสไว้เฉพาะทีม <strong class="studio-alert">อย่าแชร์ภาพหน้าจอที่เห็นรหัส</strong>
 
 **ถ้าขึ้น `unknown connection` หรือไม่มีรหัสแสดง** ตรวจชื่อโปรไฟล์ด้วยคำสั่งนี้แล้วกด Enter
 
@@ -221,7 +221,7 @@ sudo nmcli -s -g 802-11-wireless-security.psk con show nstru-studio-ap
 Select-String -Path .\SHA256SUMS -SimpleMatch 'Windows-x64-Setup.exe'
 ```
 
-**ผลที่คาด** เห็นชื่อไฟล์ `SHA256SUMS` ตามด้วยเลขบรรทัด ค่า 64 ตัว และชื่อไฟล์ติดตั้ง Windows หากไม่มีข้อความ ให้ตรวจว่าใช้รายการของ Beta 6 และไฟล์ชื่อ `SHA256SUMS`
+**ผลที่คาด** เห็นชื่อไฟล์ `SHA256SUMS` ตามด้วยเลขบรรทัด ค่า 64 ตัว และชื่อไฟล์ติดตั้ง Windows หากไม่มีข้อความ ให้ตรวจว่าใช้รายการของ Beta 7 และไฟล์ชื่อ `SHA256SUMS`
 
 เทียบค่า Hash ทั้ง 64 ตัวกับบรรทัดของไฟล์เดียวกัน ตัวพิมพ์ใหญ่เล็กถือว่าเหมือนกัน <strong class="studio-alert">หากไม่ตรงหรือไม่พบบรรทัด ให้หยุดและตรวจไฟล์ต้นฉบับก่อน</strong>
 

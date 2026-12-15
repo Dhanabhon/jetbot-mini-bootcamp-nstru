@@ -76,6 +76,7 @@ class MissionState(NamedTuple):
     departed: bool = False
     count: int = 0
     locked: bool = False
+    clear_since: Optional[float] = None
     tees: int = 0
     side: int = 0
     side_at: float = 0.
@@ -132,8 +133,18 @@ def _follow(state, obs, now, cfg):
         # Even after the timer expires, never repeat a marker still in view.
         clear = obs.green_bottom is None and obs.line_found and obs.shape in ("lane", "curve")
         n = state.count + 1 if clear else 0
-        if n < 2 or (now < state.ignore_until and n < 5):
-            return state._replace(count=n), _track(obs, cfg)
+        since = (state.clear_since if state.count else now) if clear else None
+        # During cooldown, a new approach must start upstream of the trigger.
+        # A brief dropout alone is insufficient evidence of another junction.
+        returning = cfg.demo and state.count >= 2 and obs.green_bottom is not None
+        if returning:
+            distinct = (state.count >= 3 and state.clear_since is not None and
+                        now-state.clear_since >= .09 and obs.line_found and
+                        obs.green_bottom < cfg.green_trigger)
+            if not distinct:
+                return _enter(state, FAILED, now), Command("stop", display="CHECK GAP")
+        elif n < 2 or (now < state.ignore_until and n < 5):
+            return state._replace(count=n, clear_since=since), _track(obs, cfg)
         state = state._replace(locked=False, count=0, ignore_until=now)
     if state.pending and now >= state.pending_until:
         if cfg.demo:
@@ -142,9 +153,6 @@ def _follow(state, obs, now, cfg):
     if obs.line_found and obs.shape in ("lane", "curve"):
         side = (1 if obs.error > 0 else -1) if abs(obs.error) >= .12 else 0
         state = state._replace(side=side, side_at=now)
-    if (cfg.demo and cfg.search and not obs.line_found and state.side and
-            now-state.side_at < .3 and obs.green_bottom is None and not state.pending):
-        return _enter(state, SEARCH, now, count=0), Command("stop")
     changed = obs.sign is not None and state.pending != obs.sign
     if changed and state.pending and cfg.demo:
         return _enter(state, FAILED, now), Command("stop", display="SIGN CONFLICT")
@@ -154,6 +162,10 @@ def _follow(state, obs, now, cfg):
         if cfg.demo:
             until = min(until, first + 10.)
         state = state._replace(pending=obs.sign, pending_until=until, remembered=first)
+    if (cfg.demo and cfg.search and not obs.line_found and state.side and
+            now-state.side_at < .3 and obs.green_bottom is None and (changed or not state.pending)):
+        return (_enter(state, SEARCH, now, count=0),
+                Command("stop", display=obs.sign if changed else None, beep=changed))
     if obs.marker_ready and obs.line_found and obs.green_bottom is not None and obs.green_bottom >= cfg.green_trigger:
         if cfg.think:
             return _enter(state, THINK, now), Command("stop", display=state.pending or STRAIGHT, beep=changed)
@@ -183,7 +195,8 @@ def _align(state, obs, now, cfg):
         if state.count + 1 >= cfg.turn_confirm:
             # Only an actual turn consumes a junction. Recovery must see the next marker.
             if state.turn_direction is None:
-                return MissionState(entered_at=now), Command("follow")
+                return MissionState(entered_at=now, pending=state.pending,
+                                    pending_until=state.pending_until, remembered=state.remembered), Command("follow")
             return _finish_action(state, now, cfg), Command("follow")
         return state._replace(count=state.count+1), Command("stop")
     if cfg.align_speed <= 0:
@@ -215,6 +228,11 @@ def _turn(state, obs, now, cfg):
 
 def step(state: MissionState, obs: Observation, now: float,
          cfg: MissionConfig = MissionConfig()) -> Tuple[MissionState, Command]:
+    if state.mode in (SEARCH, ALIGN) and state.pending and not state.turn_direction:
+        if now >= state.pending_until:
+            return _enter(state, FAILED, now), Command("stop", display="SIGN TIME")
+        if obs.sign and obs.sign != state.pending:
+            return _enter(state, FAILED, now), Command("stop", display="SIGN CONFLICT")
     if state.mode == FOLLOW:
         return _follow(state, obs, now, cfg)
 

@@ -428,7 +428,8 @@ def run(panel_types, title, argv=None, options=None, discovery=None):
                 else:
                     with app.gate:
                         picture, motors = step(frame, now, fps)
-                        guard.apply(motors, now + .30)
+                        panel = app.panels[app.active]
+                        guard.apply(motors, now + .30, getattr(panel, "motor_stop_at", None))
                 server.push(picture)
                 if discovery is not None:
                     if discovery.last_frame is None:

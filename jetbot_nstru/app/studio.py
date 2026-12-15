@@ -514,6 +514,6 @@ def studio_page(title, panels, device_id, demo=False):
                         "สนามจำลอง · กด Start เพื่อเริ่ม ล้างตัวเลือกดูอย่างเดียวเพื่อให้รถจำลองเคลื่อนที่" if demo else
                         "กด KEY1 เพื่อเริ่มหรือพัก เวลายังเดินต่อเมื่อพัก กดค้าง 2 วินาทีเพื่อล้างเวลา")
     if not demo:
-        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 6</small><p id="mission_task"')
+        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 7</small><p id="mission_task"')
     tooltip = (Path(__file__).resolve().parents[2] / "desktop/src/tooltip.js").read_text(encoding="utf-8")
     return page.replace("<script>", "<script>" + prefix + hints(demo) + tooltip, 1).encode()

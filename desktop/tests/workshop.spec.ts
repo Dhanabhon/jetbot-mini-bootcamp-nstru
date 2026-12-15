@@ -62,6 +62,8 @@ test("race practice shows decisions and stops without recording a score", async 
   await expect(page.locator("#mission_turn_confirm")).toHaveValue("3");
   await page.locator("#mission_start").click();
   await expect(task).toBeDisabled();
+  await expect(page.locator("#mission_pending")).toContainText("LEFT");
+  await expect(page.locator("#mission_issue")).toBeHidden();
   await expect(page.locator("#mission_events")).toContainText("FINISH", {timeout:8000});
   await expect(page.locator("#mission_events")).toContainText("TURN_LEFT");
   await expect(page.locator("#mission_power")).toContainText("0%");
@@ -191,4 +193,6 @@ test("NSTRU team presets, comparison and rehearsal", async ({page}) => {
   await expect(page.locator("#race_actions")).toContainText("ตรงไป",{timeout:9000});
   await page.keyboard.press("Space");
   await expect(page.locator("#race_rows")).toContainText("ไม่จบ");
+  await expect(page.locator("#mission_issue")).toContainText("สาเหตุที่หยุด");
+  await expect(page.locator("#mission_pending")).toHaveText("—");
 });

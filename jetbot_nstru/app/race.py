@@ -163,7 +163,8 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         if self.studio and self.practice == "full":
             if self.parking:
                 why += " วางบนเส้นตรงหลังแยก P ก่อนถึง T"
-            elif self.run_state.mode == "FOLLOW" and self.run_state.pending:
+            elif (self.run_state.mode in ("FOLLOW", "SEARCH", "ALIGN") and
+                  not self.run_state.turn_direction and self.run_state.pending):
                 self.resume_sign = self.run_state
                 why += " วางก่อนแยกเดิม หากพักนานให้เริ่มก่อนป้าย"
             elif self.run_state.mode in ("THINK", "FAILED", "STOP_WAIT"):
@@ -187,6 +188,7 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
                                           pending_until=self.resume_sign.pending_until,
                                           remembered=self.resume_sign.remembered)
         self.resume_sign = None
+        self.review.failure = ""
         self._event("RESUME", None)
         self.voter.reset()
         self.marker = Marker()
@@ -198,6 +200,7 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
         self._oled = "GO"
 
     def _fault(self, message):
+        self.review.failure = message
         if self.key_run and self.practice == "full":
             self._pause(message)
         else:

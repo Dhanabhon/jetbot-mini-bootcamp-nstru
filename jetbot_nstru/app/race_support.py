@@ -43,6 +43,7 @@ class RunReview:
     def __init__(self):
         self.photos = deque(maxlen=24)
         self.tips = []
+        self.failure = ""
         self.last_side = 0
         self.swings = deque(maxlen=4)
         self.last_sign = None
@@ -85,7 +86,8 @@ class RunReview:
             if event == "STALL":
                 self.tip("ตรวจแรงออกตัวและทดสอบล้อ หากพื้นเรียบมาก ภาพอาจคล้ายเดิมแม้รถขยับ")
             if event == "FAILED":
-                self.tip({"SIGN CONFLICT": "ตรวจว่ามีหลายป้ายในภาพหรือไม่ เพิ่มภาพฝึกจากมุมที่อ่านผิด",
+                self.tip({"CHECK GAP": "ลดความเร็วก่อนจุดเขียว ตรวจระยะห่างระหว่างแยกและกรอบมองเส้น",
+                          "SIGN CONFLICT": "ตรวจว่ามีหลายป้ายในภาพหรือไม่ เพิ่มภาพฝึกจากมุมที่อ่านผิด",
                           "SIGN TIME": "ตรวจจุดเขียวและระยะห่างจากป้าย",
                           "SEARCH LOST": "วางรถกลับบนเส้นและลดความเร็วทางโค้ง",
                           "ALIGN POWER": "ทดสอบแรงหมุนอีกครั้ง แล้วตรวจค่ากำลังเลี้ยวและเพดานที่หน้าตามเส้น",
@@ -147,8 +149,16 @@ def readiness(panel):
             check("สอบเทียบ", "เหลือ {} ขั้น".format(missing) if missing else "ครบ 4 ขั้น",
                   "warn" if missing else "ok")
             floor = max([d.values.get(k, 0) for k in ("left","right","launch")])
-            if floor > round(100*min(panel.settings["park_speed"], d.ceiling)):
-                check("เข้าจอด", "ต่ำกว่าแรงขั้นต่ำ {}% ลองฝึกจอด".format(floor), "warn")
+            stages = [("อ่านป้าย", "sign_speed"), ("เข้าจุดเขียว", "approach_speed"),
+                      ("ข้ามแยก", "cross_speed"), ("เข้าจอด", "park_speed")]
+            low_power = False
+            for label, setting in stages:
+                power = round(100*min(panel.settings[setting], d.ceiling))
+                if power < floor:
+                    low_power = True
+                    check(label, "{}% ต่ำกว่าแรงขั้นต่ำ {}% ลองฝึกช่วงนี้".format(power, floor), "warn")
+            if floor and not missing and not low_power:
+                check("กำลังขับ", "ครบทุกช่วงตั้งแต่ {}%".format(floor))
             turn_limit = min(.28, panel.settings["turn_speed"]) if d.profile == "demo" else panel.settings["turn_speed"]
             if "pivot" in d.values and not d.search_power(turn_limit):
                 check("จัดแนว", "แรงหมุนเกินเพดาน รถจะหยุดเมื่อจำเป็นต้องปรับแนว", "warn")
