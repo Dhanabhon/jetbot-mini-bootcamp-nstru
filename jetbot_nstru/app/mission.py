@@ -3,12 +3,14 @@
 "Watch only" runs the FSM without the motors: carry the robot along the track by hand and see what it would do.
 """
 import csv
+import math
+import json
 import os
 import time
 
 from .. import fsm
 from ..fsm import DONE, FOLLOW, PARK_APPROACH, STOP_WAIT, MissionConfig, MissionState, Observation
-from ..line import detect_line
+from ..line import detect_line, track_shape
 from ..params import REPO_ROOT
 from ..pid import PID, battery_scale, mix_motors, speed_for_error
 from ..signs import SignConfig, SignVoter, detect_sign
@@ -21,7 +23,20 @@ TIME_LIMIT = 90.0  # rules: 90 s per run
 LOST_LINE_STOP = 2.0  # s with no line while following before the run is stopped
 LIMITS = {"cross_time": (0.1, 1.0), "turn_speed": (0.2, 0.6), "cooldown": (0.3, 3.0)}
 SIGN_NAMES = ("LEFT", "RIGHT", "STRAIGHT", "STOP", "PARKING")
-SHOWN_EVENTS = 8
+SHOWN_EVENTS = 12
+ADVANCED = {
+    "cross_speed": ("ความเร็วข้ามแยก", .12, .5, .01),
+    "green_trigger": ("ตำแหน่งขอบล่างจุดเขียวในภาพ", .60, .98, .01),
+    "min_turn_time": ("เวลาหมุนขั้นต่ำ (วินาที)", .1, .9, .05),
+    "max_turn_time": ("หยุดถ้าหาเส้นไม่ได้ใน (วินาที)", 1, 3, .1),
+    "turn_confirm": ("ยืนยันเส้นใหม่ (ภาพ)", 2, 6, 1),
+    "sign_timeout": ("จำป้ายล่าสุด (วินาที)", .3, 6, .1),
+    "park_speed": ("ความเร็วเข้าจอด", .1, .35, .01),
+    "park_offset": ("ขยับต่อหลังยืนยัน T (วินาที)", 0, .35, .05),
+    "park_confirm": ("ยืนยันเส้น T (ภาพ)", 2, 6, 1),
+}
+LIMITS.update({k: v[1:3] for k, v in ADVANCED.items()})
+PRACTICE = ("full", "line", "cross", "left", "right", "sign", "park")
 
 
 def observe(frame, line_cfg, voter, sign_cfg=SignConfig(), detector=detect_sign):
@@ -29,11 +44,13 @@ def observe(frame, line_cfg, voter, sign_cfg=SignConfig(), detector=detect_sign)
     line_result = detect_line(frame, line_cfg)
     sign = detector(frame, sign_cfg)
     confirmed = voter.update(sign.label if sign else None)
+    if not sign or confirmed != sign.label:
+        confirmed = None
     green_bottom = None
     if line_result.green_box is not None:
         _, y, _, h = line_result.green_box
         green_bottom = (y + h) / float(frame.shape[0])
-    observation = Observation(line_result.found, line_result.error, line_result.width_ratio, green_bottom, confirmed)
+    observation = Observation(line_result.found, line_result.error, line_result.width_ratio, green_bottom, confirmed, track_shape(line_result))
     return observation, line_result, sign
 
 
@@ -84,7 +101,10 @@ def append_log(path, row):
 
 def _clamp(key, value):
     low, high = LIMITS[key]
-    return round(min(high, max(low, float(value))), 3)
+    if isinstance(value, bool) or not math.isfinite(float(value)):
+        raise ValueError("invalid race setting")
+    v = round(min(high, max(low, float(value))), 3)
+    return int(v) if key.endswith("_confirm") else v
 
 
 class MissionPanel(Panel):
@@ -94,36 +114,80 @@ class MissionPanel(Panel):
     bonus_rule = staticmethod(estimate_bonus)
     controls = """
 <h2>วิ่งภารกิจเต็ม (Module 6–7)</h2>
+<style>
+#mission_practice{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
+#mission_practice:focus-visible,#mission_extra summary:focus-visible{outline:2px solid var(--accent)}
+#mission_extra summary{cursor:pointer;color:var(--accent)}
+#mission_extra label{margin-top:12px}
+#mission_events{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:16em;font-variant-numeric:tabular-nums}
+#mission_monitor{line-height:1.6;font-variant-numeric:tabular-nums}
+#mission_monitor td:last-child{text-align:right}
+#mission_pending,#mission_mode{color:var(--accent)}
+#mission_why{margin:0;color:var(--text)}
+</style>
+<label>เลือกภารกิจ<select id="mission_practice">
+<option value="full">แข่งเต็มสนาม</option><option value="line">ฝึกตามเส้น 4 วินาที</option>
+<option value="cross">ฝึกข้ามแยก</option><option value="left">ฝึกเลี้ยวซ้าย</option>
+<option value="right">ฝึกเลี้ยวขวา</option><option value="sign">ฝึกอ่านป้าย อยู่กับที่</option>
+<option value="park">ฝึกจอดที่เส้น T</option></select></label>
+<p id="mission_task" class="hint"></p>
 <div class="row2"><button class="go" id="mission_start">Start</button><button class="halt" id="mission_stop">Stop (Space)</button></div>
 <p class="big" id="mission_time" aria-label="เวลาที่วิ่ง">0.0 s</p>
-<table>
-  <tr><td>state</td><td><b id="mission_mode">-</b></td></tr>
+<table id="mission_monitor">
+  <tr><td>สถานะ</td><td><b id="mission_mode">-</b></td></tr>
+  <tr><td>วิธีอ่าน</td><td id="mission_reader"></td></tr>
+  <tr><td>ภาพล่าสุด</td><td id="mission_sign"></td></tr>
+  <tr><td>ยืนยัน</td><td id="mission_votes"></td></tr>
   <tr><td>ป้ายที่อ่านไว้</td><td><b id="mission_pending">-</b></td></tr>
+  <tr><td>เส้น / จุดเขียว</td><td id="mission_shape"></td></tr>
+  <tr><td>ล้อซ้าย · ขวา / FPS</td><td id="mission_power"></td></tr>
 </table>
+<p id="mission_why" class="hint"></p>
 <label class="row"><input type="checkbox" id="mission_watch_only"> ดูอย่างเดียว ไม่สั่งมอเตอร์</label>
 <label class="row"><input type="checkbox" id="mission_compensate"> ชดเชยแบตเตอรี่ (เทียบกับแรงดันตอนบันทึก)</label>
 <label><span>cross_time: วิ่งตรงเข้าจุดตัดก่อนเลี้ยว (s) <b id="mission_cross_time_v"></b></span>
   <input id="mission_cross_time" type="range" min="0.1" max="1" step="0.05"></label>
 <label><span>turn_speed: ความเร็วตอนหมุนตัว <b id="mission_turn_speed_v"></b></span>
   <input id="mission_turn_speed" type="range" min="0.2" max="0.6" step="0.01"></label>
-<label><span>cooldown: ไม่สนจุดเขียวหลังทำงานเสร็จ (s) <b id="mission_cooldown_v"></b></span>
+<label><span>cooldown: กันอ่านแยกเดิมซ้ำ (s) <b id="mission_cooldown_v"></b></span>
   <input id="mission_cooldown" type="range" min="0.3" max="3" step="0.1"></label>
+<details id="mission_extra"><summary>ปรับขั้นสูง</summary>""" + "".join(
+        '<label><span>{} <b id="mission_{}_v"></b></span>'
+        '<input type="range" id="mission_{}" min="{}" max="{}" step="{}" data-tip="{}"></label>'.format(
+            label, key, key, low, high, step, label) for key, (label, low, high, step) in ADVANCED.items()
+    ) + """</details>
 <h3>เหตุการณ์รอบนี้</h3>
 <pre class="hint" id="mission_events">ยังไม่มี</pre>
-<p class="hint">trim, เส้น และ PID ใช้ค่าจากแท็บ 2–4 (หรือ my_params.json) · ทุกรอบที่ไม่ใช่ดูอย่างเดียวบันทึกต่อท้าย race_log.csv</p>
+<p class="hint">trim, เส้น และ PID ใช้ค่าจากแท็บ 2–4 (หรือ my_params.json) · บันทึกรอบเต็มที่สั่งมอเตอร์ใน race_log.csv และ race_events.csv</p>
 <button class="save" id="mission_save">บันทึก (แรงดันแบตตอนนี้เป็นค่าอ้างอิง)</button>
 """
-    script = """
+    script = "const raceRanges=" + json.dumps(list(LIMITS)) + """;
+const raceLabels={LEFT:"ซ้าย", RIGHT:"ขวา", STOP:"หยุด", PARKING:"จอด", STRAIGHT:"ตรง", FOLLOW:"ตามเส้น", CROSS:"ข้ามแยก", TURN_LEFT:"หมุนซ้าย", TURN_RIGHT:"หมุนขวา", PARK_APPROACH:"หาเส้น T", PARK_OFFSET:"ขยับเข้าจอด", DONE:"จอดแล้ว", FAILED:"หาเส้นไม่พบ", STOP_WAIT:"หยุดรอ"};
+const raceTasks={full:"อ่านป้ายก่อนถึงจุดเขียว ถ้าไม่มีป้ายให้ตรงไป",line:"วางบนทางตรงที่มีระยะเหลือพอ",cross:"เริ่มก่อนจุดเขียว หยุดเมื่อข้ามแยก",left:"เริ่มก่อนจุดเขียว ฝึกซ้ายโดยไม่ต้องมีป้าย",right:"เริ่มก่อนจุดเขียว ฝึกขวาโดยไม่ต้องมีป้าย",sign:"ยกป้ายให้กล้องดู มอเตอร์จะไม่หมุน",park:"วางรถบนเส้นหลังจุดเขียวสุดท้าย หันหน้าเข้าเส้น T"};
+$("mission_practice").onchange=e=>act("set",{practice:e.target.value});
 panels.mission = {show(s) {
-  for (const k of ["cross_time", "turn_speed", "cooldown"]) setRange("mission", k, s[k]);
+  for (const k of raceRanges) setRange("mission", k, s[k]);
   $("mission_start").disabled = s.running; $("mission_stop").disabled = !s.running;
   $("mission_time").textContent = s.elapsed.toFixed(1) + " s";
-  $("mission_mode").textContent = s.mode; $("mission_pending").textContent = s.pending || "-";
-  $("mission_watch_only").checked = s.watch_only; $("mission_watch_only").disabled = s.running;
+  const m=s.monitor||{}, locked=s.running||s.paused||s.armed;
+  $("mission_practice").value=s.practice;
+  $("mission_task").textContent=raceTasks[s.practice]+(s.practice==="full"?"":" (ไม่นับคะแนน)");
+  $("mission_mode").textContent=s.paused?"พักรอวางรถ":s.armed?"รอกด KEY1":!s.running&&!s.result?"พร้อม":raceLabels[s.mode]||s.mode;
+  $("mission_reader").textContent=(m.reader||"classic").toUpperCase()+(m.slot?" ช่อง "+m.slot:"");
+  $("mission_sign").textContent=m.sign?(raceLabels[m.sign]||m.sign)+" "+m.confidence+"%":"ไม่มีป้าย";
+  $("mission_votes").textContent=(m.votes||0)+" / "+(m.window||7)+" ภาพ (ต้องการ "+(m.need||4)+")";
+  $("mission_pending").textContent=s.pending?raceLabels[s.pending]+(s.mode==="FOLLOW"?" อีก "+m.ttl+" วินาที":""):"—";
+  const shapes={lost:"เส้นหาย",cross:"เส้นตัด",wide:"เส้นกว้าง",lane:"เส้นตรง",curve:"โค้ง",T:"เส้น T"};
+  $("mission_shape").textContent=(shapes[m.shape]||"—")+" / "+(m.green==null?"ไม่พบ":Math.round(100*m.green)+"%");
+  const wheels=s.running&&m.wheels?m.wheels:[0,0];
+  $("mission_power").textContent=wheels.join("% · ")+"% / "+(m.fps||0);
+  $("mission_why").textContent=m.reason||(s.result?.finished?"กรรมการตรวจตำแหน่งล้อก่อนให้โบนัสจอด":"");
+  for(const el of document.querySelectorAll('[id^="mission_"] input, input[id^="mission_"], #mission_save, #mission_practice'))el.disabled=!!locked;
+  $("mission_watch_only").checked = s.watch_only; $("mission_watch_only").disabled = !!locked;
   $("mission_compensate").checked = s.compensate;
   $("mission_events").textContent = s.events.length ? s.events.join("\\n") : "ยังไม่มี";
 }};
-for (const k of ["cross_time", "turn_speed", "cooldown"]) range("mission", k);
+for (const k of raceRanges) range("mission", k);
 for (const k of ["watch_only", "compensate"]) $("mission_" + k).addEventListener("change", e => act("set", {[k]: e.target.checked}));
 $("mission_start").addEventListener("click", () => { say(""); act("start"); });
 $("mission_stop").addEventListener("click", () => act("stop"));
@@ -137,6 +201,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         self.watch_only = watch_only
         self.compensate = True
         self.log_path = log_path
+        self.practice = "full"
+        self.monitor = {}
         self.detector = detect_sign
         self.voter = SignVoter(window=7, min_votes=4)
         self.running = False
@@ -173,6 +239,8 @@ $("mission_save").addEventListener("click", () => act("save"));
     # ---- camera loop ---------------------------------------------------------------------------------------
 
     def step(self, frame, now, fps):
+        if self.running and self._last is not None and now - self._last > self.cfg.sign_timeout:
+            self.voter.reset()
         try:
             observation, line_result, sign = observe(frame, self.ctx.line, self.voter, detector=self.detector)
         except Exception:
@@ -183,9 +251,19 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.message = "อ่านป้าย AI ไม่ได้ กลับไปทดสอบโมเดลหรือเลือก Classic"
             return frame, None
         command, motors = None, None
+        teacher = getattr(self.detector, "__self__", None)
+        raw = getattr(teacher, "reading", None)
+        label, score, reason = raw or ((sign.label, sign.confidence, "") if sign else ("", 0, ""))
         with self._lock:
+            votes, window = self.voter.tally()
+            self.monitor = dict(reader=getattr(teacher, "mode", "classic"), slot=getattr(teacher, "active", None),
+                                sign=label, confidence=round(score*100), reason=reason,
+                                votes=votes, need=self.voter.min_votes, window=window,
+                                shape=observation.shape, green=observation.green_bottom, fps=round(fps, 1))
             if self.running:
                 command, motors = self._advance(observation, line_result, now)
+            self.monitor.update(wheels=[round(v*100) for v in (motors or (0, 0))],
+                                ttl=round(max(0, self.run_state.pending_until-now), 1) if self.run_state.pending else 0)
             running, mode, pending, elapsed = self.running, self.run_state.mode, self.run_state.pending, self.elapsed
         if command is not None and command.display is not None:
             self.ctx.show(command.display)
@@ -204,28 +282,80 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.started = self._last = now
         dt, self._last = max(now - self._last, 1e-3), now
         self.elapsed = now - self.started
-        previous = self.run_state.mode
-        self.run_state, command = fsm.step(self.run_state, observation, now, self.cfg)
+        previous = self.run_state
+        task = self.practice
+        if task != "full" and self.elapsed >= (4 if task == "line" else 12):
+            self._finish("จบการฝึกตามเวลา" if task == "line" else "หมดเวลาฝึก", task == "line")
+            return fsm.Command("stop"), None
+        if task == "sign":
+            if observation.sign:
+                self._event("SIGN", observation.sign)
+                self._finish("ยืนยันป้าย " + observation.sign, True)
+            return fsm.Command("stop"), None
+        if task in ("left", "right", "cross", "line"):
+            observation = observation._replace(sign=None)
+            if task == "line":
+                observation = observation._replace(green_bottom=None)
+            elif previous.mode == FOLLOW and observation.green_bottom is not None:
+                observation = observation._replace(sign=task.upper() if task != "cross" else None)
+        detail = self.monitor.get("reason", "")
+        if detail and detail != self.last_reason:
+            self._event("SKIP", "{} {}% {}".format(self.monitor["sign"], self.monitor["confidence"], detail))
+        self.last_reason = detail
+        self.run_state, command = fsm.step(previous, observation, now, self.cfg)
         mode = self.run_state.mode
-        if mode not in (FOLLOW, PARK_APPROACH):
-            self.pid.reset()  # no turning error left over in the PID
+        if previous.mode == FOLLOW and previous.pending and not self.run_state.pending and mode == FOLLOW:
+            self._event("EXPIRED", previous.pending + " หมดอายุ")
+        if command.display in SIGN_NAMES and previous.pending != command.display:
+            self._event("READ", "{} {}%".format(command.display, self.monitor.get("confidence", 0)))
+        if mode != previous.mode or command.display is not None:
+            self._event(mode, command.display)
+            if mode == fsm.CROSS:
+                self._event("GO", self.run_state.after_cross or "ตรงไป")
+        if self.run_state.locked or mode != FOLLOW or previous.mode != FOLLOW:
+            self.voter.reset()
+        if command.kind != "follow":
+            self.pid.reset()
+            self.steer = 0.
         elif line_result.found:
             self.steer = self.pid.update(line_result.error, dt)
-        motors = motors_for(command, self.steer, speed_for_error(observation.error, *self.speeds), self.ctx.trim)
-        if mode != previous or command.display is not None:
-            self.events.append((round(self.elapsed, 2), mode, command.display))
-
-        if mode == FOLLOW and not line_result.found:
-            self.lost_since = now if self.lost_since is None else self.lost_since
+        speed = speed_for_error(observation.error, *self.speeds)
+        if mode == PARK_APPROACH:
+            speed = self.cfg.park_speed
+            self.steer = min(speed, max(-speed, self.steer))
+        motors = motors_for(command, self.steer, speed, self.ctx.trim)
+        if mode in (FOLLOW, PARK_APPROACH) and not line_result.found:
+            if self.lost_since is None:
+                self.lost_since = now
+                self._event("LOST", "ไม่เห็นเส้น หยุดล้อ")
         else:
             self.lost_since = None
-        if mode == DONE:
+        if mode in (FOLLOW, PARK_APPROACH) and observation.shape in ("wide", "cross"):
+            if self.wide_since is None:
+                self.wide_since = now
+        else:
+            self.wide_since = None
+        if self.wide_since is not None and now - self.wide_since >= 1.0:
+            self._fault("เห็นแต่เส้นกว้างนานเกินไป ตรวจกรอบภาพและสีเส้น")
+        elif mode == fsm.FAILED:
+            self._fault({"TURN LOST": "หมุนแล้วไม่พบเส้นใหม่", "LOST STOP": "ไม่เห็นเส้นหลังหยุดรอ"}.get(
+                command.display, "ตรวจเส้นทางเข้าจอดและเส้น T"))
+        elif mode == DONE:
             self._finish("จบภารกิจ", finished=True)
+        elif mode == FOLLOW and ((task == "cross" and previous.mode == fsm.CROSS)
+                                 or (task in ("left", "right") and previous.mode in (fsm.TURN_LEFT, fsm.TURN_RIGHT))):
+            self._finish("จบการฝึก", finished=True)
         elif self.time_limit is not None and self.elapsed >= self.time_limit:
-            self._finish("หมดเวลา {:.0f} วินาที".format(self.time_limit), finished=False)
-        elif not self.watch_only and self.lost_since is not None and now - self.lost_since > LOST_LINE_STOP:
+            self._finish("หมดเวลา", finished=False)
+        elif self.lost_since is not None and now-self.lost_since > LOST_LINE_STOP:
             self._lost_line()
         return command, None if (self.watch_only or not self.running) else motors
+
+    def _event(self, mode, text):
+        self.events.append((round(self.elapsed, 2), mode, text))
+
+    def _fault(self, message):
+        self._finish(message, False)
 
     # ---- helpers (call with the lock held) -----------------------------------------------------------------
 
@@ -235,7 +365,8 @@ $("mission_save").addEventListener("click", () => act("save"));
     def _new_run(self):
         self.run_state = MissionState()
         self.events = []
-        self.started = self._last = self.lost_since = None
+        self.last_reason = ""
+        self.started = self._last = self.lost_since = self.wide_since = None
         self.elapsed, self.steer, self.voltage = 0.0, 0.0, None
         self.pid, self.cfg, self.speeds = None, None, None
 
@@ -243,13 +374,18 @@ $("mission_save").addEventListener("click", () => act("save"));
         if self.running:
             return
         self._new_run()
+        self.result = None
+        if self.practice == "park":
+            self.run_state = MissionState(mode=PARK_APPROACH)
+        self._event("START", self.practice)
         reference = self.ctx.params.get("reference_voltage", 12.0)
         self.voltage = self.ctx.battery() if self.compensate else None
         pid = self.ctx.pid
         self.speeds = (compensate(pid["max_speed"], self.voltage, reference),
                        compensate(pid["min_speed"], self.voltage, reference))
         base = MissionConfig(**self.settings)
-        self.cfg = base._replace(cross_speed=compensate(base.cross_speed, self.voltage, reference),
+        self.cfg = base._replace(park_speed=compensate(base.park_speed, self.voltage, reference),
+                                 cross_speed=compensate(base.cross_speed, self.voltage, reference),
                                  turn_speed=compensate(base.turn_speed, self.voltage, reference))
         self.pid = PID(kp=pid["kp"], kd=pid["kd"])
         self.voter.reset()
@@ -260,6 +396,12 @@ $("mission_save").addEventListener("click", () => act("save"));
 
     def _finish(self, message, finished):
         self.running = False
+        self._event("FINISH" if finished else "STOP", message)
+        if self.practice != "full":
+            self.message, self.level = message, "ok" if finished else "bad"
+            self.result = None
+            self.ctx.show("PRACTICE")
+            return
         bonus = self.bonus_rule(self.events)
         self.result = {"elapsed": round(self.elapsed, 2), "finished": finished, "bonus": bonus,
                        "net": round(self.elapsed - bonus, 2), "voltage": self.voltage}
@@ -273,16 +415,27 @@ $("mission_save").addEventListener("click", () => act("save"));
                    voltage=self.voltage, bonus=bonus, kp=pid["kp"], kd=pid["kd"], max_speed=pid["max_speed"])
         try:
             append_log(self.log_path, row)
+            path = os.path.join(os.path.dirname(self.log_path), "race_events.csv")
+            with open(path, "a", encoding="utf-8", newline="") as handle:
+                writer = csv.writer(handle)
+                if handle.tell() == 0:
+                    writer.writerow(("finished_at", "elapsed", "event", "detail"))
+                stamp = time.strftime("%Y-%m-%d ") + row["time"]
+                writer.writerows((stamp, t, mode, text) for t, mode, text in self.events)
         except OSError as exc:  # e.g. the SD card went read-only; the run result still shows on the page
             self.message += " · บันทึก log ไม่ได้: {}".format(exc)
 
     def _set(self, data):
+        if self.running or getattr(self, "armed", False) or getattr(self, "paused", False):
+            raise ValueError("หยุดรถหรือยกเลิกการเตรียมก่อนปรับค่า")
         for key, value in data.items():
-            if key in ("watch_only", "compensate"):
+            if key == "practice":
+                if value not in PRACTICE:
+                    raise ValueError("ไม่พบแบบฝึก")
+                self.practice = value
+            elif key in ("watch_only", "compensate"):
                 if not isinstance(value, bool):
                     raise TypeError("{} must be true or false".format(key))
-                if key == "watch_only" and self.running:
-                    raise ValueError("หยุดรถก่อนเปลี่ยนโหมดดูอย่างเดียว")
                 setattr(self, key, value)
             elif key in LIMITS:
                 self.settings = dict(self.settings, **{key: _clamp(key, value)})  # used from the next Start
@@ -304,8 +457,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         return dict(self._snapshot(), saved=True)
 
     def _snapshot(self):
-        events = ["{:5.1f}s  {:14s} {}".format(t, mode, display or "") for t, mode, display in self.events[-SHOWN_EVENTS:]]
-        return dict(self.settings, running=self.running, watch_only=self.watch_only, compensate=self.compensate,
+        events = ["{:5.1f}s  {:14s} {}".format(t, mode, display or "") for t, mode, display in (self.events[-SHOWN_EVENTS:] if self.running else self.events[-200:])]
+        return dict(self.settings, monitor=self.monitor, practice=self.practice, running=self.running, watch_only=self.watch_only, compensate=self.compensate,
                     mode=self.run_state.mode, pending=self.run_state.pending, elapsed=round(self.elapsed, 1),
                     events=events, result=self.result, message=self.message, level=self.level,
                     bonus=bonus_parts(self.events))

@@ -143,5 +143,9 @@ class SignVoter:
         best, votes = counts.most_common(1)[0]
         return best if votes >= self.min_votes else None
 
+    def tally(self):
+        votes = Counter(v for v in self._recent if v)
+        return max(votes.values(), default=0), self._recent.maxlen
+
     def reset(self) -> None:
         self._recent.clear()

@@ -80,6 +80,7 @@ mission_compensate ปรับแรงขับตามแรงดันแ�
 mission_cross_time กำหนดเวลาที่รถวิ่งข้ามทางแยก
 mission_turn_speed ปรับความเร็วเมื่อรถเลี้ยวตามป้าย
 mission_cooldown เวลาที่รอก่อนรับป้ายถัดไปเพื่อลดการอ่านซ้ำ
+mission_practice เลือกแข่งจริงหรือฝึกเฉพาะจุด แบบฝึกไม่บันทึกคะแนน
 mission_save เก็บค่าแข่งพร้อมแรงดันแบตเตอรี่ปัจจุบัน
 studio เริ่มบริการควบคุมใหม่ การเชื่อมต่อจะขาดชั่วคราว
 camera เริ่มกล้องและบริการควบคุมใหม่เมื่อภาพค้าง
@@ -104,7 +105,8 @@ for(const el of document.querySelectorAll("button,input,select,a,summary")){
   const key=el.id||el.dataset.panel||el.dataset.key||el.dataset.maint||
     (el.name==="line_mask"?"line_mask_"+el.value:el.classList.contains("live")?"live":"");
   if(studioTips[key])el.dataset.tip=studioTips[key];
-  if(el.tagName==="SUMMARY")el.dataset.tip="เปิดหรือปิดตัวเลือกการอ่านป้ายจากสีและรูปร่าง";
+  if(el.tagName==="SUMMARY" && el.parentElement.id==="mission_extra")el.dataset.tip="ปรับจุดเขียว ความเร็ว การเลี้ยว และการจอด";
+  else if(el.tagName==="SUMMARY")el.dataset.tip="เปิดหรือปิดตัวเลือกการอ่านป้ายจากสีและรูปร่าง";
 }
 document.querySelectorAll("#ai_steps button").forEach((b,i)=>{
   b.dataset.tip=["เลือกหมวดป้ายและถ่ายภาพ","ตั้งค่าการฝึกและเปรียบเทียบผล","ลองให้โมเดลทายภาพจากกล้อง","เลือกวิธีอ่านป้ายตอนแข่ง"][i];

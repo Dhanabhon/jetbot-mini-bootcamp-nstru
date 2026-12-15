@@ -163,7 +163,7 @@ panels.signs={show(s){
   if(!current){select(s.training?1:0);$("ai_scene").value=s.scene;$("ai_mode").value=s.mode;}
   current=s;
   $("ai_demo").hidden=!s.demo;
-  $("ai_summary").textContent=s.training?"กำลังฝึก รถจะหยุดอยู่กับที่":"Classic อ่านได้ "+words[s.classic||"none"]+" · "+(s.preview?"ทดสอบช่อง "+s.preview:"ยังไม่ได้เลือกโมเดล");
+  $("ai_summary").textContent=s.training?"กำลังฝึก รถจะหยุดอยู่กับที่":(s.classic&&s.classic!=="none"?"Classic อ่านได้ "+words[s.classic]:"Classic ยังไม่พบป้าย")+" / "+(s.preview?"ทดสอบช่อง "+s.preview:"เลือกโมเดลเพื่อทดสอบ AI");
   const counts=names.map(name=>s.counts[name]);
   const goal=s.demo?5:30;
   scoreRows.forEach(({bar,n,b},i)=>{

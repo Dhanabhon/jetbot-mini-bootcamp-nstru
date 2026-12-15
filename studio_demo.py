@@ -65,16 +65,83 @@ def draw_sign(frame, label, now):
         cv2.arrowedLine(frame, (x-dx, y-dy), (x+dx, y+dy), white, 7, tipLength=.42)
 
 
+class Course:
+    """Synthetic camera for race practice. Travel and turn progress use wheel commands."""
+    route = ("straight", "left", "none", "right", "stop", "parking", "T")
+
+    def __init__(self, practice):
+        self.practice = practice
+        self.route = self.route if practice == "full" else (practice,)
+        self.index = 0
+        self.distance = self.rotation = 0.
+
+    def advance(self, motors, dt):
+        left, right = motors or (0., 0.)
+        self.distance += max(0., left + right) * dt / 2
+        label = self.route[self.index]
+        if label in ("left", "right"):
+            self.rotation += (right-left) * dt * (1 if label == "left" else -1)
+            if self.rotation < .32:
+                return
+        elif self.distance < .69 or label in ("T", "park", "line", "sign"):
+            return
+        if self.index + 1 < len(self.route):
+            self.index += 1
+            self.distance = self.rotation = 0.
+
+    def frame(self, now, scene="none"):
+        label = self.route[self.index]
+        frame = np.full((240, 320, 3), 226, dtype=np.uint8)
+        cv2.putText(frame, "DEMO  %d/%d" % (self.index+1, len(self.route)), (8, 20),
+                    cv2.FONT_HERSHEY_SIMPLEX, .45, (158, 90, 16), 1)
+        if label in ("left", "right") and (self.distance > .96 or self.rotation <= -.32):
+            return frame
+        if .035 < abs(self.rotation) < .32:
+            # The old line leaves one edge and the exit lane approaches from the other.
+            side = 1 if label == "left" else -1
+            turn = abs(self.rotation)
+            offset = turn if turn < .16 else turn - .32
+            x = 160 + int(side * offset * 1400)
+            cv2.line(frame, (x + side*55, 0), (x, 239), (24,)*3, 21)
+            return frame
+        if label in ("T", "park"):
+            y = int(166 + (self.distance-.32)*470)
+            cv2.line(frame, (160, y), (160, 239), (24,)*3, 21)
+            cv2.line(frame, (0, y), (319, y), (24,)*3, 18)
+            return frame
+        frame[:, 150:171] = 24
+        if label == "sign":
+            draw_sign(frame, scene if scene != "none" else "left", now)
+        elif label != "line" and self.rotation < .32:
+            if .13 < self.distance < .49 and label != "cross":
+                draw_sign(frame, label, now)
+            y = int(180 + (self.distance-.55)*660)
+            cv2.line(frame, (0, y), (319, y), (24,)*3, 18)
+            cv2.rectangle(frame, (99, y-25), (131, y+25), (0, 210, 0), -1)
+        return frame
+
+
+class DemoRace(RacePanel):
+    title = "แข่งจำลอง"
+
+    def _snapshot(self):
+        state = super()._snapshot()
+        state["key"] = "กด Space เพื่อหยุดรถจำลอง"
+        return state
+
+
 def serve(directory, launch=False):
     title = "DEMO · สนามจำลอง · บันทึกชั่วคราว"
     ctx = Context({}, save=lambda **data: ctx.params.update(data), battery=lambda: 12.1)
     teacher = Teacher(ctx, directory, demo=True)
     panels = [ManualPanel(ctx), TrimPanel(ctx), LinePanel(ctx), Tuning(ctx), teacher,
-              RacePanel(ctx, key=False, log_path=os.path.join(directory, "demo.csv"))]
+              DemoRace(ctx, key=False, log_path=os.path.join(directory, "demo.csv"))]
     app = Workshop(panels, ctx)
     live = live_routes(app, title, "DEMO")
     discovery = Discovery(dict(apiVersion=1, deviceId="demo-local", ssid="JETBOT-DEMO"))
     track = Track()
+    race = panels[-1]
+    course = Course("full")
     def handle(path, data):
         if path == "/reset-track":
             with app.gate:
@@ -93,11 +160,18 @@ def serve(directory, launch=False):
         while True:
             now = time.monotonic()
             with app.gate:
-                frame = track.frame()
-                if app.active in ("signs", "mission"):
-                    draw_sign(frame, teacher.scene, now)
+                if app.active == "mission":
+                    if race.started is None or course.practice != race.practice:
+                        course = Course(race.practice)
+                    frame = course.frame(now, teacher.scene)
+                    world = course
+                else:
+                    frame = track.frame()
+                    if app.active == "signs":
+                        draw_sign(frame, teacher.scene, now)
+                    world = track
                 image, motors = app.step(frame, now, 20.)
-                track.advance(motors, min(.1, now - last))
+                world.advance(motors, min(.1, now - last))
             last = now
             server.push(image)
             discovery.frame_processed()

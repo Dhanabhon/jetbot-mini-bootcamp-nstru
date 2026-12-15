@@ -42,6 +42,7 @@ class Teacher(Panel):
                     self.message = "อ่านโมเดลไม่ได้ในช่อง {}".format(slot)
         self.preview = self.active = None
         self.mode = "classic"
+        self.reading = None
         self.threshold, self.votes = 70, 4
         self.applied_threshold, self.applied_votes = .7, 4
         self.scores, self.history = [], []
@@ -192,18 +193,24 @@ class Teacher(Panel):
         return ml.softmax(ml.normalize(self.features(frame), m["center"]) @ m["weights"])
 
     def detect(self, frame, cfg):
+        self.reading = None
         if self.mode == "classic":
             return detect_sign(frame, self.applied_config)
         scores = self.predict(frame, self.active)
         i = int(scores.argmax())
-        name = ml.NAMES[i].upper()
-        if name == "NONE" or scores[i] < self.applied_threshold:
+        name, score = ml.NAMES[i].upper(), float(scores[i])
+        if name == "NONE":
             return None
-        if self.mode == "hybrid":
-            classic = detect_sign(frame, self.applied_config)
-            return classic if classic and classic.label == name else None
-        h, w = frame.shape[:2]
-        return Detection(name, float(scores[i]), (0, 0, w-1, h-1))
+        feature = sign_features(frame, self.applied_config)
+        reason = ""
+        if score < self.applied_threshold:
+            reason = "ต่ำกว่าเกณฑ์ {}%".format(round(100*self.applied_threshold))
+        elif not feature:
+            reason = "ไม่พบกรอบป้าย"
+        elif self.mode == "hybrid" and classify(feature, self.applied_config).label != name:
+            reason = "Classic อ่านต่างกัน"
+        self.reading = (name, score, reason)
+        return None if reason else Detection(name, score, feature.box)
 
     def halt(self, message):
         self.last = float("-inf")

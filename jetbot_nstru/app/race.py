@@ -144,22 +144,29 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
     def _pause(self, why):
         self.running, self.paused = False, True
         self.replacements += 1
-        self.events.append((round(self.elapsed, 2), "PAUSE", None))
+        self._event("PAUSE", why)
         self.message = "{}: วางรถใหม่ครั้งที่ {} · เวลายังเดิน · กด KEY1 วิ่งต่อ".format(why, self.replacements)
         self.level = "bad"
         self._oled = "PAUSE {}".format(self.replacements)
 
     def _resume(self, now):
-        self.run_state = MissionState()  # like a fresh start: the sign read before the stop is forgotten
+        self.run_state = MissionState(mode="PARK_APPROACH") if self.practice == "park" else MissionState()
+        self._event("RESUME", None)
         self.voter.reset()
         self.pid.reset()
-        self.lost_since, self._last = None, now
+        self.lost_since, self.wide_since, self._last = None, None, now
         self.running, self.paused = True, False
         self.message, self.level = "วิ่งต่อ (วางรถใหม่ครั้งที่ {})".format(self.replacements), ""
         self._oled = "GO"
 
+    def _fault(self, message):
+        if self.key_run and self.practice == "full":
+            self._pause(message)
+        else:
+            super()._fault(message)
+
     def _lost_line(self):
-        if self.key_run:
+        if self.key_run and self.practice == "full":
             self._pause("ไม่เห็นเส้นนานเกิน {:.0f} วินาที".format(LOST_LINE_STOP))
         else:
             super()._lost_line()
@@ -167,7 +174,7 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
     def _finish(self, message, finished):
         super()._finish(message, finished)
         self.paused = False
-        if finished:
+        if finished and self.result is not None:
             self._oled = "{:.1f} s".format(self.elapsed)  # the official time stays on the OLED
 
     def _snapshot(self):

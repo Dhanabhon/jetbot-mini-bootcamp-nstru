@@ -302,7 +302,9 @@ def test_mission_settings_validate_and_save_with_the_battery_reference(tmp_path)
         with pytest.raises((ValueError, TypeError)):
             panel.handle("/set", bad)
     assert panel.handle("/save", {})["saved"] is True
-    assert saved == {"cross_time": 1.0, "turn_speed": 0.35, "cooldown": 1.0, "reference_voltage": 11.4}
+    assert saved == dict(panel.settings, reference_voltage=11.4)
+    assert (saved["cross_time"], saved["turn_speed"], saved["cooldown"]) == (1., .35, 1.)
+    assert saved["park_confirm"] == saved["turn_confirm"] == 3
 
 
 # ---- /live page -------------------------------------------------------------------------------------------

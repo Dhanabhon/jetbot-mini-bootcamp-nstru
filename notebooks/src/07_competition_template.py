@@ -25,7 +25,7 @@ import time
 
 from jetbot_nstru import fsm
 from jetbot_nstru.fsm import Command, MissionConfig, MissionState, Observation, step
-from jetbot_nstru.line import LineConfig, detect_line
+from jetbot_nstru.line import LineConfig, detect_line, track_shape
 from jetbot_nstru.params import load_params, save_params
 from jetbot_nstru.pid import PID, MotorTrim, battery_scale, mix_motors, speed_for_error
 from jetbot_nstru.signs import SignConfig, SignVoter, detect_sign
@@ -123,11 +123,13 @@ def observe(frame):
     line_result = detect_line(frame, line_cfg)
     sign = detect_sign(frame, sign_cfg)
     confirmed = voter.update(sign.label if sign else None)
+    if not sign or confirmed != sign.label:
+        confirmed = None
     green_bottom = None
     if line_result.green_box is not None:
         _, y, _, h = line_result.green_box
         green_bottom = (y + h) / float(frame.shape[0])
-    observation = Observation(line_result.found, line_result.error, line_result.width_ratio, green_bottom, confirmed)
+    observation = Observation(line_result.found, line_result.error, line_result.width_ratio, green_bottom, confirmed, track_shape(line_result))
     return observation, line_result, sign
 
 
@@ -159,7 +161,7 @@ def run_race(server=None):
     oled.show("GO")
     start = last = time.monotonic()
     try:
-        while state.mode != fsm.DONE and time.monotonic() - start < PARAMS["time_limit"]:
+        while state.mode not in (fsm.DONE, fsm.FAILED) and time.monotonic() - start < PARAMS["time_limit"]:
             frame = camera.read()
             now = time.monotonic()
             dt, last = max(now - last, 1e-3), now

@@ -46,6 +46,27 @@ test("demo manual pulses, brakes, garage and camera", async ({
   await expect(page.locator("#pid_start")).toBeEnabled();
   expect(errors).toEqual([]);
 });
+test("race practice shows decisions and stops without recording a score", async ({page}) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("http://127.0.0.1:18080", {waitUntil:"domcontentloaded"});
+  await page.locator('button[data-panel="mission"]').click();
+  await expect(page.locator("#mission_key")).toContainText("Space");
+  const task = page.locator("#mission_practice");
+  await task.selectOption("left");
+  await expect(page.locator("#mission_task")).toContainText("ฝึกซ้าย");
+  await page.locator("#mission_extra summary").click();
+  await expect(page.locator("#mission_turn_confirm")).toHaveValue("3");
+  await page.locator("#mission_start").click();
+  await expect(task).toBeDisabled();
+  await expect(page.locator("#mission_events")).toContainText("FINISH", {timeout:8000});
+  await expect(page.locator("#mission_events")).toContainText("TURN_LEFT");
+  await expect(page.locator("#mission_power")).toContainText("0%");
+  await task.selectOption("full");
+  await expect(page.locator("#mission_task")).toContainText("อ่านป้าย");
+  expect(errors).toEqual([]);
+});
+
 test("scoreboard remembers results without internet", async ({ page }) => {
   await page.goto("/");
   await page.getByText("บันทึกคะแนน 8 ทีม").click();

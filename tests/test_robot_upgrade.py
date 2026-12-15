@@ -7,7 +7,7 @@ from deployment.robot import upgrade as u
 
 @pytest.fixture
 def robot(tmp_path, monkeypatch):
-    for name in ('OLD', 'TARGET', 'CONFIG', 'UNIT'):
+    for name in ('OLD', 'PREVIOUS', 'TARGET', 'CONFIG', 'UNIT'):
         monkeypatch.setattr(u, name, tmp_path / getattr(u, name).name)
     monkeypatch.setattr(u, 'HOME', tmp_path)
     u.CONFIG.mkdir()
@@ -27,7 +27,7 @@ def robot(tmp_path, monkeypatch):
     return stage, calls
 
 
-@pytest.mark.parametrize('version', ['OLD', 'TARGET'])
+@pytest.mark.parametrize('version', ['OLD', 'PREVIOUS', 'TARGET'])
 @pytest.mark.parametrize('clean', [True, False])
 @pytest.mark.parametrize('failed', [True, False])
 def test_replace(robot, version, clean, failed):
@@ -35,6 +35,7 @@ def test_replace(robot, version, clean, failed):
     current = getattr(u, version)
     (current / 'dataset/signs').mkdir(parents=True)
     (current / 'dataset/signs/model-A.npz').write_text('trained')
+    (current / 'race_events.csv').write_text('event history')
     (current / 'my_params.json').write_text('{"speed": 20}')
     if failed:
         with pytest.raises(RuntimeError, match='identity'):
@@ -46,6 +47,7 @@ def test_replace(robot, version, clean, failed):
         u.replace(stage, current, 'JETBOT-05', clean)
         assert u.UNIT.read_text() == 'new service'
         assert (u.TARGET / 'my_params.json').exists() != clean
+        assert (u.TARGET / 'race_events.csv').read_text() == 'event history'
         assert (u.TARGET / 'dataset/signs/model-A.npz').read_text() == 'trained'
     assert calls[0] == ('stop', u.SERVICE)
     assert calls[-1] == ('start', u.SERVICE)

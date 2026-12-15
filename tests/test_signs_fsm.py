@@ -85,7 +85,9 @@ def test_left_sign_is_announced_then_executed_at_green_marker():
     assert state.mode == fsm.TURN_LEFT
 
     now = 1.0 + CFG.cross_time + CFG.min_turn_time + 0.05
-    state, cmd = run(state, obs(error=0.1), now)
+    state, _ = run(state, obs(found=False), 1.0 + CFG.cross_time + .2)
+    for i in range(CFG.turn_confirm):
+        state, cmd = run(state, obs(error=0.1), now + i*.02)
     assert state.mode == fsm.FOLLOW
     assert state.pending is None
     assert cmd.kind == "follow"
@@ -108,7 +110,7 @@ def test_turn_gives_up_after_max_time():
 
     state, cmd = run(state, obs(found=False), CFG.max_turn_time)
 
-    assert state.mode == fsm.FOLLOW
+    assert state.mode == fsm.FAILED and cmd.kind == "stop"
 
 
 def test_stop_sign_holds_still_then_crosses():
@@ -136,6 +138,9 @@ def test_parking_waits_for_bottom_t_then_stops():
     assert state.mode == fsm.PARK_APPROACH and cmd.kind == "follow"
 
     state, cmd = run(state, obs(width=0.95), start + CFG.cooldown)
+    assert state.mode == fsm.PARK_APPROACH
+    for i in range(CFG.park_confirm):
+        state, cmd = run(state, obs(width=.95)._replace(shape="T"), start + CFG.cooldown + .05*(i+1))
     assert state.mode == fsm.DONE
     assert cmd == Command("stop", display="PARKED", beep=True)
 

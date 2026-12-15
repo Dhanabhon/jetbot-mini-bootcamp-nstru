@@ -13,28 +13,29 @@ from tools.robot_setup import saved_robot_number, ssid_for
 HOME = Path.home()
 SERVICE = "jetbot-studio.service"
 UNIT = Path("/etc/systemd/system") / SERVICE
-TARGET = HOME / "jetbot-studio-0.3"
+TARGET = HOME / "jetbot-studio-0.5"
+PREVIOUS = HOME / "jetbot-studio-0.3"
 OLD = HOME / "jetbot-studio-0.2"
 CONFIG = HOME / ".jetbot-nstru"
 
 
 def installed():
     for path in HOME.glob("jetbot-studio-[0-9]*"):
-        if path.is_dir() and path not in (OLD, TARGET):
+        if path.is_dir() and path not in (OLD, PREVIOUS, TARGET):
             sys.exit("Unknown or newer Studio version. Refusing downgrade: " + str(path))
-    for path in (OLD, TARGET, UNIT):
+    for path in (OLD, PREVIOUS, TARGET, UNIT):
         if path.is_symlink():
             sys.exit("Unexpected installation symlink: " + str(path))
     if UNIT.is_file():
         workdir = subprocess.check_output(
             ["systemctl", "show", "-p", "WorkingDirectory", "--value", SERVICE]).decode().strip()
-        if workdir not in (str(OLD), str(TARGET)):
+        if workdir not in (str(OLD), str(PREVIOUS), str(TARGET)):
             sys.exit("Unsupported Studio service path: " + workdir)
         return Path(workdir)
     if active("is-active") or active("is-enabled") or subprocess.call(
             ["systemctl", "cat", SERVICE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
         sys.exit("Custom Studio service detected. No changes.")
-    for path in (TARGET, OLD):
+    for path in (TARGET, PREVIOUS, OLD):
         if path.exists():
             if not (path / "jetbot_studio.py").is_file():
                 sys.exit("Unrecognized installation: " + str(path))
@@ -88,9 +89,9 @@ def replace(source, current, ssid, clean):
             raise RuntimeError("Port 8080 still in use")
         shutil.copytree(str(CONFIG), str(backup / CONFIG.name), symlinks=True)
         device = (CONFIG / "studio.id").read_text().strip() if (CONFIG / "studio.id").exists() else ""
-        if current == OLD and OLD.exists():
-            shutil.copytree(str(OLD), str(backup / OLD.name), symlinks=True)
-        keep = ["dataset", "race_log.csv", "models/sign_resnet18.pth"]
+        if current != TARGET and current.exists():
+            shutil.copytree(str(current), str(backup / current.name), symlinks=True)
+        keep = ["dataset", "race_log.csv", "race_events.csv", "models/sign_resnet18.pth"]
         if not clean:
             keep.append("my_params.json")
         for name in keep:
@@ -142,8 +143,8 @@ def main():
     if not number or not current.is_dir():
         sys.exit("Missing installation directory or invalid robot.conf. No changes.")
     ssid = ssid_for(number)
-    action = "Upgrade" if current == OLD else "Repair"
-    print("Robot: {}   Installed: {}   Available: 0.3".format(ssid, current.name.split("-")[-1]))
+    action = "Upgrade" if current != TARGET else "Repair"
+    print("Robot: {}   Installed: {}   Available: 0.5".format(ssid, current.name.split("-")[-1]))
     print("Wi-Fi, pairing, photos, models and race history will be kept.")
     if "--check" in sys.argv:
         print(action + " available. No changes.")
@@ -159,7 +160,7 @@ def main():
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, signal.default_int_handler)
     replace(Path.cwd(), current, ssid, choice == "2")
-    print("Studio 0.3 ready. Rebooting.", flush=True)
+    print("Studio 0.5 ready. Rebooting.", flush=True)
     systemctl("reboot")
     return 0
 

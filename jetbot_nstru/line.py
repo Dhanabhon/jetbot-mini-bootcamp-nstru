@@ -88,3 +88,32 @@ def detect_line(frame: np.ndarray, cfg: LineConfig = LineConfig()) -> LineResult
     error = max(-1.0, min(1.0, (cx - half) / half))
     width_ratio = cv2.boundingRect(line)[2] / float(width)
     return LineResult(True, cx + x0, cy + y0, error, width_ratio, green_box, box, mask)
+
+
+def track_shape(line):
+    """Separate a through-cross from a terminal T and a narrow, aligned exit lane."""
+    if not line.found:
+        return "lost"
+    mask = line.mask
+    h, w = mask.shape
+    black = mask != 0
+    rows = np.flatnonzero(black.mean(axis=1) >= .65)
+    if len(rows) >= 3:
+        top, bottom = rows[0], rows[-1] + 1
+        # Require a stem connected to the bar from below and clear floor above.
+        if (top >= .10*h and bottom <= .87*h and bottom-top <= .44*h
+                and len(rows) >= .8*(bottom-top)):
+            stem = black[bottom:, w//3:2*w//3]
+            if (np.mean(stem.mean(axis=1) > .04) >= .8
+                    and black[:top].mean(axis=0).max() < .45):
+                return "T"
+        return "cross"
+    if line.width_ratio > .52:
+        return "wide"
+    centers = []
+    for band in (black[:h//3], black[2*h//3:]):
+        x = np.nonzero(band)[1]
+        if len(x) < .012 * band.size:
+            return "curve"
+        centers.append(x.mean()/w)
+    return "lane" if abs(centers[0]-centers[1]) < .18 else "curve"
