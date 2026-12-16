@@ -31,6 +31,14 @@ class SignConfig(NamedTuple):
     max_aspect: float = 1.5  # w/h or h/w; rejects long blobs like a blue table edge
     square_extent: float = 0.9  # contour area / box area above this = square sign
     turn_balance: float = 0.15  # top-half white balance beyond this = turn arrow
+    adaptive: bool = False
+
+
+# Studio cameras see a dim, oblique print as well as bright synthetic stickers.
+# Keep the notebook thresholds independent from the Studio model input contract.
+STUDIO_CONFIG = SignConfig(adaptive=True, square_extent=.86, search_bottom=.80, blue_lower=(95, 75, 30),
+                           red_lower1=(0, 125, 45), red_upper1=(5, 255, 255),
+                           red_lower2=(166, 105, 45), max_aspect=2.0, white_v_min=75)
 
 
 class Detection(NamedTuple):
@@ -64,6 +72,27 @@ def arrow_balance(hsv_crop: np.ndarray, contour_in_crop, cfg: SignConfig) -> flo
     return (left - right) / float(max(1, left + right))
 
 
+def _studio_arrow(hsv, contour, cfg):
+    """Measure the white head relative to the local sign, abstaining on blank discs."""
+    h, w = hsv.shape[:2]
+    inside = np.zeros((h, w), np.uint8)
+    cv2.drawContours(inside, [contour], -1, 1, -1)
+    inner = cv2.erode(inside, np.ones((3, 3), np.uint8),
+                      iterations=max(1, int(.08 * min(w, h))), borderValue=0) > 0
+    value = hsv[:, :, 2]
+    if not inner.any():
+        return None
+    # The unlit arrow is grey. Use the colour of the printed ink as a reference.
+    floor = max(42, min(150, int(np.median(value[inner])) - 8))
+    white = inner & (hsv[:, :, 1] < cfg.white_s_max) & (value > floor)
+    ys, xs = np.nonzero(white)
+    head = xs[ys < h / 2.]
+    if (len(head) < max(4, .012*w*h) or len(xs)-len(head) < max(3, .009*w*h)
+            or len(xs) > .62*inner.sum() or np.ptp(ys) < h*.32):
+        return None
+    return float(np.clip(((w-1)*.5 - head.mean()) * 3.5 / w, -1, 1))
+
+
 def _plausible(contour, cfg: SignConfig) -> bool:
     _, _, w, h = cv2.boundingRect(contour)
     return max(w, h) / float(max(1, min(w, h))) <= cfg.max_aspect
@@ -76,12 +105,19 @@ class SignFeatures(NamedTuple):
     box: Box
     extent: float  # contour area / box area: ~0.78 round, ~1.0 square
     balance: Optional[float]  # top-half white (left - right) / total; None for red signs
+    readable: bool = True
 
 
 def sign_features(frame: np.ndarray, cfg: SignConfig = SignConfig()) -> Optional[SignFeatures]:
     """Colour, box, extent and arrow balance of the biggest sign in the upper part of the frame, or None."""
+    studio = cfg.adaptive
     search = frame[: int(frame.shape[0] * cfg.search_bottom)]
     hsv = cv2.cvtColor(search, cv2.COLOR_BGR2HSV)
+    if studio:
+        # Lower the brightness floor only in a dim scene, keeping hue bounds fixed.
+        light = int(cv2.mean(hsv[:, :, 2])[0])
+        v = max(18, min(30, light // 5))
+        cfg = cfg._replace(blue_lower=cfg.blue_lower[:2] + (v,))
     blue, red = colour_masks(hsv, cfg)
     candidates = []
     for colour, mask in (("blue", blue), ("red", red)):
@@ -94,18 +130,29 @@ def sign_features(frame: np.ndarray, cfg: SignConfig = SignConfig()) -> Optional
     _, colour, contour = max(candidates, key=lambda item: item[0])
     x, y, w, h = cv2.boundingRect(contour)
     extent = cv2.contourArea(contour) / float(w * h)
+    if studio:
+        # Close breaks across the white printing before measuring tilted cards.
+        contour = cv2.convexHull(contour)
+        rw, rh = cv2.minAreaRect(contour)[1]
+        extent = min(1., cv2.contourArea(contour) / max(1., rw*rh))
     balance = None
+    readable = True
     if colour == "blue" and extent < cfg.square_extent:
-        balance = arrow_balance(hsv[y : y + h, x : x + w], contour - [x, y], cfg)
-    return SignFeatures(colour, (x, y, w, h), extent, balance)
+        measure = _studio_arrow if studio else arrow_balance
+        balance = measure(hsv[y : y + h, x : x + w], contour - [x, y], cfg)
+        readable = balance is not None
+    return SignFeatures(colour, (x, y, w, h), extent, balance, readable)
 
 
-def classify(features: SignFeatures, cfg: SignConfig = SignConfig()) -> Detection:
+def classify(features: SignFeatures, cfg: SignConfig = SignConfig()) -> Optional[Detection]:
     """Turn measured features into a label: red is STOP, square blue is PARKING, round blue follows the arrow."""
+    if not features.readable:
+        return None
     if features.colour == "red":
         return Detection(STOP, 1.0, features.box)
     if features.balance is None:
-        return Detection(PARKING, min(1.0, (features.extent - 0.78) / (cfg.square_extent - 0.78)), features.box)
+        confidence = (features.extent - .78) / max(.01, cfg.square_extent - .78)
+        return Detection(PARKING, min(1.0, max(0., confidence)), features.box)
     confidence = min(1.0, abs(features.balance) / (2 * cfg.turn_balance))
     if features.balance > cfg.turn_balance:
         return Detection(LEFT, confidence, features.box)

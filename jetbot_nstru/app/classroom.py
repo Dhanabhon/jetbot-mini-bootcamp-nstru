@@ -8,7 +8,7 @@ from .presets import Presets
 from .mission import LIMITS, MissionConfig
 from ..line import LineConfig
 from ..pid import MotorTrim
-from ..signs import SignConfig, SignVoter
+from ..signs import STUDIO_CONFIG, SignVoter
 
 SALT = bytes.fromhex("ff98f5ec51434bcfb363558d96a45288")
 VERIFIER = bytes.fromhex("79f54b68ee158eb3f89515b9768dcbe580ad69f9bb4379303e2c9f3244ce6043")
@@ -131,7 +131,7 @@ class Classroom:
             teacher.scores = []
             teacher.threshold, teacher.applied_threshold = 70, .7
             teacher.votes = teacher.applied_votes = 4
-            teacher.config = teacher.applied_config = SignConfig()
+            teacher.config = teacher.applied_config = STUDIO_CONFIG
             r.detector = teacher.detect
         r.voter = SignVoter(7, 4)
         r.settings, r.compensate, r.watch_only = settings, True, False

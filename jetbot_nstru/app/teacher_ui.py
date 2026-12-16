@@ -51,6 +51,28 @@ CONTROLS = """
 #ai_dialog::backdrop{background:var(--ai-dim)}
 #ai_summary,#ai_read{color:var(--accent);font-weight:600;margin:0}
 #ai_tip{margin:0}
+#ai_preview:not([hidden]){display:flex;gap:12px;align-items:center}
+#ai_input{width:76px;max-width:30%;border:1px solid var(--outline);border-radius:6px}
+#ai_quality,#ai_delivery,#ai_progress{margin:0;overflow-wrap:anywhere}
+#ai_delivery:empty{display:none}
+#ai_delivery:not(:empty){padding:10px 12px;background:var(--bg);border-inline-start:4px solid currentColor}
+#ai_delivery[data-state=ok],#ai_progress[data-state=complete]{color:var(--ok)}
+#ai_delivery[data-state=error],#ai_progress[data-state=error]{color:var(--bad-text)}
+#ai_quality[data-warn=true],#ai_progress[data-state=cancelled]{color:var(--warning)}
+#ai_training{display:grid;gap:6px;scroll-margin-block:90px;font-variant-numeric:tabular-nums}
+#ai_training:has(#ai_meter:not([hidden])){background:var(--bg);border-radius:8px;padding:12px}
+#ai_meter{height:16px}
+#ai_meter[hidden],#ai_detail:empty,#ai_current[hidden]{display:none}
+#ai_current{margin:0}
+#ai_delivery{scroll-margin-block:90px}
+#ai_result{min-width:0}
+#ai_result>div{overflow-x:auto}
+#ai_result table{width:100%;font-size:14px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#ai_result th,#ai_result td{text-align:center;padding:5px 3px;border-bottom:1px solid var(--line);white-space:nowrap}
+#ai_result th:first-child{text-align:left}
+#ai_result td[data-match=true]{color:var(--ok);font-weight:bold;background:var(--bg)}
+#ai_result td[data-match=false]{color:var(--warning);font-weight:bold}
+#ai_result summary{cursor:pointer;color:var(--accent);padding:8px 0}
 </style>
 <div id="ai_toolbar"><h2>สอน AI อ่านป้าย</h2><button id="ai_library">คลังภาพ</button></div>
 <div id="ai_steps" role="group" aria-label="ขั้นตอนสอน AI">
@@ -58,6 +80,8 @@ CONTROLS = """
 </div>
 <label id="ai_demo" hidden>ป้ายในสนามจำลอง<select id="ai_scene"></select></label>
 <p id="ai_summary"></p>
+<div id="ai_preview" hidden><img id="ai_input" alt="ภาพที่ป้อนเข้าโมเดล">
+<div><strong id="ai_method"></strong><p id="ai_quality"></p></div></div>
 <div class="ai_page" id="ai_collect">
 <p id="ai_tip">เลือกคำตอบที่ถูก แล้วถ่ายหลายมุมและหลายระยะ</p>
 <div class="row2" id="ai_classes"></div>
@@ -66,18 +90,21 @@ CONTROLS = """
 <p class="hint" id="ai_count"></p>
 <details><summary>ปรับการอ่านป้ายแบบ Classic</summary>
 <label><span>เกณฑ์แยกซ้ายขวา <b id="ai_balanceText"></b></span><input id="ai_balance" type="range" min="5" max="50" value="15"></label>
-<label><span>เกณฑ์แยกป้ายจอด <b id="ai_extentText"></b></span><input id="ai_extent" type="range" min="75" max="99" value="90"></label>
+<label><span>เกณฑ์แยกป้ายจอด <b id="ai_extentText"></b></span><input id="ai_extent" type="range" min="75" max="99" value="86"></label>
 <select id="ai_mask" aria-label="แสดงสี">
 <option value="none">ปิดภาพแยกสี</option><option value="blue">สีน้ำเงิน</option><option value="red">สีแดง</option><option value="white">สีขาว</option></select></details>
 </div>
 <div class="ai_page" hidden>
+<div id="ai_training"><p id="ai_progress" role="status"></p>
+<progress id="ai_meter" max="100" value="0" aria-label="ความคืบหน้าของขั้นตอนฝึก"></progress>
+<p id="ai_detail" class="hint"></p>
+</div>
 <label>บันทึกในช่อง<select id="ai_slot"><option>1</option><option>2</option><option>3</option></select></label>
-<label><span>รอบฝึก <b id="ai_rounds">10</b></span><input id="ai_epochs" type="range" min="1" max="30" value="10"></label>
+<label><span>รอบฝึก <b id="ai_rounds">30</b></span><input id="ai_epochs" type="range" min="1" max="30" value="30"></label>
 <label>อัตราเรียนรู้<select id="ai_rate"><option value=".1">ช้า (0.1)</option><option value=".5" selected>ปกติ (0.5)</option><option value="1.5">เร็ว (1.5)</option></select></label>
-<label class="row"><input type="checkbox" checked id="ai_augment"> จำลองแสงที่ต่างกัน</label>
+<label class="row"><input type="checkbox" checked id="ai_augment"> จำลองแสง มุมเอียง และระยะ</label>
 <p class="hint" id="ai_engine"></p>
 <div class="row2"><button class="go" id="ai_train">เริ่มฝึก AI</button><button class="halt" id="ai_stop">หยุดฝึก</button></div>
-<p id="ai_progress" role="status"></p>
 <svg id="ai_graph" viewBox="0 0 300 96" role="img" aria-label="ความแม่นยำและค่าความผิดพลาดแต่ละรอบ">
 <polyline id="ai_accuracy" fill="none" stroke-width="3"/><polyline id="ai_loss" fill="none" stroke-width="3"/></svg>
 <p class="hint">เขียวแสดงความแม่นยำบนภาพที่กันไว้ เหลืองแสดง Loss ของภาพฝึก ยิ่งต่ำยิ่งดี กราฟทั้งสองใช้สเกลแยกกัน</p>
@@ -86,10 +113,13 @@ CONTROLS = """
 <h3>เลือกโมเดลที่บันทึกไว้</h3><div id="ai_models"></div>
 <p id="ai_read" role="status"></p>
 <div id="ai_scores"></div>
+<details id="ai_result" hidden><summary>ดูว่าป้ายไหนอ่านสลับกัน</summary>
+<p class="hint" id="ai_explain"></p><div><table aria-label="แถวคือป้ายจริง คอลัมน์คือคำตอบของ AI" id="ai_matrix"></table></div></details>
 <label><span>ความมั่นใจขั้นต่ำ <b id="ai_pct">70%</b></span><input id="ai_threshold" type="range" min="30" max="99" value="70"></label>
 <button id="ai_correct">ทายผิด เก็บภาพเพิ่ม</button>
 </div>
 <div class="ai_page" hidden>
+<p role="status" id="ai_delivery"></p>
 <p id="ai_current"></p>
 <label>วิธีอ่านป้าย<select id="ai_mode"><option value="classic">Classic (สีและรูปทรง)</option><option value="ai">AI (โมเดลที่ทดสอบ)</option><option value="hybrid">Hybrid (ทั้งคู่ต้องอ่านตรงกัน)</option></select></label>
 <label><span>ยืนยันเมื่ออ่านตรงกัน <b id="ai_voteText">4 จาก 7 ภาพ</b></span><input id="ai_votes" type="range" min="1" max="7" value="4"></label>
@@ -123,7 +153,11 @@ const names=Object.keys(words), steps=[...$("ai_steps").children];
 const pages=[...document.querySelectorAll(".ai_page")];
 let label="left", page=0, serial=0, current=null, choices="", tab=0, busy=false;
 const cmd=async (path,data={})=>{
-  try{const s=await post("/signs/"+path,data);if(active==="signs")panels.signs.show(s);return true;}
+  try{const s=await post("/signs/"+path,data);if(active==="signs"){
+      panels.signs.show(s);
+      if(path==="train")$("ai_training").scrollIntoView({block:"nearest"});
+    }
+    return true;}
   catch(e){say(e.message,"bad");return false;}
 };
 function ask(text, action){
@@ -139,6 +173,9 @@ function ask(text, action){
 }
 function select(i){
   tab=i;
+  $("ai_preview").hidden=(tab!==0&&tab!==2)||!current?.inputPreview;
+  if(current){showInput(current);$("ai_demo").hidden=!current.demo||tab===1||tab===3;}
+  if(tab!==3&&!sending)delivery("","");
   steps.forEach((b,n)=>b.setAttribute("aria-pressed",n===i));
   pages.forEach((p,n)=>p.hidden=n!==i);
   if(album.open)album.close();
@@ -291,16 +328,111 @@ $("ai_train").onclick=()=>{
 };
 $("ai_stop").onclick=()=>cmd("stop_train");
 $("ai_threshold").onchange=e=>cmd("set",{threshold:Number(e.target.value)});
-$("ai_votes").onchange=e=>cmd("set",{votes:Number(e.target.value)});
+$("ai_votes").onchange=e=>{delivery("","");cmd("set",{votes:Number(e.target.value)});};
 $("ai_correct").onclick=()=>select(0);
-$("ai_apply").onclick=()=>cmd("deploy",{mode:$("ai_mode").value});
+let sending=false,currentApplied="";
+function delivery(state,text){
+  $("ai_delivery").dataset.state=state;
+  $("ai_delivery").textContent=text;
+  $("ai_current").hidden=state==="ok";
+  if(tab===3&&text&&active==="signs")$("ai_delivery").scrollIntoView({block:"nearest"});
+}
+$("ai_mode").onchange=()=>delivery("","");
+$("ai_apply").onclick=async()=>{
+  if(sending||!current)return;
+  const mode=$("ai_mode").value, slot=mode==="classic"?null:current.preview;
+  const votes=Number($("ai_votes").value),threshold=Number($("ai_threshold").value);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+  sending=true;
+  $("ai_apply").disabled=$("ai_mode").disabled=$("ai_votes").disabled=true;
+  for(const b of steps)b.disabled=true;
+  $("ai_apply").textContent="กำลังส่ง…";
+  delivery("pending",current.demo?"กำลังตั้งค่าในสนามจำลอง…":"กำลังรอรถยืนยัน…");
+  try{
+    const s=await post("/signs/deploy",{mode,slot,votes,threshold},controller.signal);
+    if(!s?.applied||s.mode!==mode||s.activeSlot!==slot||s.appliedVotes!==votes||s.appliedThreshold!==threshold)
+      throw new Error("ข้อมูลตอบกลับไม่ตรงกับที่เลือก");
+    if(active!=="signs")return;
+    panels.signs.show(s);
+    currentApplied=JSON.stringify([s.mode,s.activeSlot,s.appliedThreshold,s.appliedVotes]);
+    delivery("ok",(s.demo?"✓ ตั้งค่าในสนามจำลองสำเร็จ":"✓ รถยืนยันแล้ว ส่งค่าสำเร็จ")+" · "+
+      s.mode.toUpperCase()+(slot?" ช่อง "+slot+" · "+s.appliedThreshold+"%":"")+" · ยืนยัน "+s.appliedVotes+" ภาพ");
+  }catch(e){
+    delivery("error","ยังไม่ยืนยันการตั้งค่า · "+(controller.signal.aborted?"หมดเวลารอ":e.message)+" ตรวจค่าที่ใช้อยู่ก่อนลองอีกครั้ง");
+  }finally{
+    clearTimeout(timer);sending=false;
+    $("ai_apply").disabled=$("ai_mode").disabled=$("ai_votes").disabled=false;
+    for(const b of steps)b.disabled=false;
+    $("ai_apply").textContent="ใช้กับรถ";
+  }
+};
+function methodName(method){return method==="sign-v2"?"ตัดเฉพาะป้าย":"ภาพเต็ม (รุ่นเดิม)";}
+function showInput(s){
+  const p=s.inputPreview;
+  $("ai_preview").hidden=!p||(tab!==0&&tab!==2);
+  if(!p||$("ai_preview").hidden)return;
+  if(p.src)$("ai_input").src="data:image/jpeg;base64,"+p.src;
+  $("ai_input").hidden=!p.src;
+  $("ai_method").textContent=(s.demo?"ภาพจำลอง":"ภาพเข้า AI")+" · "+(!p.found&&p.method==="sign-v2"?"ภาพเต็มเมื่อไม่พบป้าย":methodName(p.method));
+  const warn=[];
+  if(p.dark)warn.push("ภาพมืด ลองเพิ่มแสง");
+  if(tab===0&&label==="none"){
+    if(p.found)warn.push("ยังเห็นกรอบป้าย ลองนำป้ายออก");
+  }else if(!p.found)warn.push("ไม่พบกรอบป้าย ขยับป้ายเข้ากลางภาพ");
+  else if(p.small)warn.push("ป้ายเล็ก ลองขยับใกล้กล้อง");
+  $("ai_quality").dataset.warn=String(warn.length>0);
+  $("ai_quality").textContent=warn.join(" · ")||(p.found?"พบกรอบป้ายแล้ว":"พร้อมเก็บภาพไม่มีป้าย");
+}
+function showMatrix(model){
+  $("ai_result").hidden=!model;
+  const table=$("ai_matrix");table.replaceChildren();
+  if(!model)return;
+  $("ai_explain").textContent=model.matrix?
+    "อ่านทีละแถวจากป้ายจริงไปยังคำตอบที่ AI เลือกก่อนกรองความมั่นใจ ตัวเลขสีเหลืองคือจำนวนที่อ่านสลับกัน"+
+    (model.fallback?" · บางกลุ่มไม่มีเวลาถ่ายแยกกัน จึงใช้ลำดับชื่อไฟล์":""):
+    "โมเดลเดิมไม่มีตารางนี้ ฝึกใหม่ในช่องว่างเพื่อดูผล";
+  if(!model.matrix)return;
+  const labels=names.map(n=>words[n]);
+  const header=table.createTHead().insertRow();
+  for(const title of ["จริง ↓",...labels]){
+    const th=document.createElement("th");th.scope="col";th.textContent=title;header.append(th);
+  }
+  const body=table.createTBody();
+  model.matrix.forEach((values,i)=>{
+    const row=body.insertRow(),th=document.createElement("th");
+    th.scope="row";th.textContent=labels[i];row.append(th);
+    values.forEach((value,j)=>{
+      const td=row.insertCell();td.textContent=value||"·";
+      if(value)td.dataset.match=String(i===j);
+    });
+  });
+}
+function trainingProgress(s,ready){
+  const p=s.progress,status=s.trainStatus,done=status==="complete";
+  const reading=status==="reading",amount=reading?(p.images||0):(p.epoch||0),total=reading?p.total:p.epochs;
+  const pct=done?100:Math.round(100*amount/(total||1));
+  const left=reading?p.readLeft:p.left;
+  const eta=left>0?" · เหลือประมาณ "+left+" วินาที":"";
+  const title=$("ai_progress");
+  title.dataset.state=status;
+  $("ai_meter").hidden=!s.training&&!done;
+  $("ai_meter").value=pct;
+  title.textContent=done?"✓ ฝึกและบันทึกแล้ว · "+p.epoch+"/"+p.epochs+" รอบ · 100%":
+    status==="cancelled"?"หยุดฝึกแล้ว เก็บโมเดลเดิมไว้":status==="error"?s.message:
+    status==="saving"?"กำลังบันทึกโมเดล…":
+    s.training?(reading?"1/2 อ่านภาพ ":"2/2 ฝึกรอบ ")+amount+"/"+(total||"…")+" · "+pct+"%"+eta:
+    ready?"พร้อมฝึกแล้ว":"เก็บภาพให้ครบทั้ง 6 กลุ่มก่อนฝึก";
+  $("ai_detail").textContent=done?"ช่อง "+p.slot+" · คะแนนรอบที่เก็บ "+Math.round(p.best*100)+"% · เปิดทดสอบเพื่อดูผลแยกป้าย":
+    s.training&&p.epoch?"รอบนี้อ่านถูก "+Math.round(p.accuracy*100)+"% · Loss "+p.loss.toFixed(3):"";
+}
 function adjust(id,n){
   if(document.activeElement!==$(id))$(id).value=n;
 }
 panels.signs={show(s){
   if(!current){select(s.training?1:0);$("ai_scene").value=s.scene;$("ai_mode").value=s.mode;}
   current=s;
-  $("ai_demo").hidden=!s.demo;
+  showInput(s);
+  $("ai_demo").hidden=!s.demo||tab===1||tab===3;
   $("ai_summary").textContent=s.training?"กำลังฝึก รถจะหยุดอยู่กับที่":(s.classic&&s.classic!=="none"?"Classic อ่านได้ "+words[s.classic]:"Classic ยังไม่พบป้าย")+" / "+(s.preview?"ทดสอบช่อง "+s.preview:"เลือกโมเดลเพื่อทดสอบ AI");
   const counts=names.map(name=>s.counts[name]);
   const goal=s.demo?5:30;
@@ -312,30 +444,32 @@ panels.signs={show(s){
   $("ai_library").textContent="คลังภาพ ("+counts.reduce((a,n)=>a+n,0)+" ภาพ)";
   $("ai_snap").textContent="ถ่ายภาพ "+words[label];
   $("ai_count").textContent="อย่างน้อยกลุ่มละ "+s.minimum+" ภาพ รวมตอนนี้ "+counts.reduce((a,n)=>a+n,0)+" ภาพ";
-  $("ai_engine").textContent=(s.demo?"จำลองด้วยภาพย่อ เก็บชั่วคราว":"ResNet18 บนรถ")+" · กันภาพแต่ละกลุ่มไว้ตรวจผลประมาณ 20%";
-  for(const b of steps)b.disabled=s.training&&b!==steps[1];
+  $("ai_engine").textContent=(s.demo?"จำลองด้วยภาพย่อ เก็บชั่วคราว":"ResNet18 บนรถ")+" · กันภาพช่วงท้ายของแต่ละกลุ่มไว้ตรวจผลประมาณ 20%";
+  for(const b of steps)b.disabled=sending||(s.training&&b!==steps[1]);
   for(const id of ["ai_snap","ai_burst","ai_library","ai_epochs","ai_rate","ai_slot","ai_augment","ai_scene"])$(id).disabled=s.training||busy;
   $("ai_train").disabled=s.training||busy||Math.min(...counts)<s.minimum;
   $("ai_stop").disabled=!s.training;
   const p=s.progress;
-  $("ai_progress").textContent=p.epoch?"รอบ "+p.epoch+"/"+p.epochs+"  แม่นยำ "+Math.round(p.accuracy*100)+"%  Loss "+p.loss.toFixed(3)+(s.training?" เหลือประมาณ "+p.left+" วินาที":""):p.total?"อ่านภาพ "+p.images+"/"+p.total:Math.min(...counts)>=s.minimum?"พร้อมฝึกแล้ว":"เก็บภาพให้ครบทั้ง 6 กลุ่มก่อนฝึก";
+  trainingProgress(s,Math.min(...counts)>=s.minimum);
   const scale=Math.max(1,...s.history.map(r=>r.loss));
   for(const k of ["loss","accuracy"])$("ai_"+k).setAttribute("points",s.history.map((r,i)=>(4+292*i/Math.max(1,p.epochs-1))+","+(92-88*r[k]/(k==="loss"?scale:1))).join(" "));
   const key=JSON.stringify([s.models,s.preview]);
   if(key!==choices){
+    showMatrix(s.models[s.preview]);
     choices=key;$("ai_models").replaceChildren();
     for(const [i,m] of Object.entries(s.models)){
-      const b=document.createElement("button");b.textContent=(s.preview===Number(i)?"เลือกแล้ว ":"")+"ช่อง "+i+" · "+m.count+" ภาพ · แม่นยำ "+Math.round(m.accuracy*100)+"% จาก "+m.validation+" ภาพ";
+      const b=document.createElement("button");b.textContent=(s.preview===Number(i)?"เลือกแล้ว ":"")+"ช่อง "+i+" · "+m.count+" ภาพ · "+methodName(m.method)+" · แม่นยำ "+Math.round(m.accuracy*100)+"% จาก "+m.validation+" ภาพ";
       b.dataset.tip=studioTips.ai_models;b.onclick=()=>cmd("preview",{slot:Number(i)});$("ai_models").append(b);
     }
   }
   const top=Math.max(...s.scores);
-  $("ai_read").textContent=!s.scores.length?"ฝึกหรือเลือกโมเดลก่อน":top*100<s.threshold?"ยังไม่แน่ใจ":"AI อ่านได้ "+words[names[s.scores.indexOf(top)]];
+  $("ai_read").textContent=!s.scores.length?"ฝึกหรือเลือกโมเดลก่อน":!s.inputPreview?.found?"ยังไม่พบกรอบป้าย":top*100<s.threshold?"ยังไม่แน่ใจ":"AI อ่านได้ "+words[names[s.scores.indexOf(top)]];
   for(const name of ["balance","extent"]){
     adjust("ai_"+name,s[name]);$("ai_"+name+"Text").textContent=(s[name]/100).toFixed(2);
   }
   adjust("ai_threshold",s.threshold);adjust("ai_votes",s.votes);
   $("ai_pct").textContent=s.threshold+"%";$("ai_voteText").textContent=s.votes+" จาก "+(2*s.votes-1)+" ภาพ";
+  if(!sending&&$("ai_delivery").dataset.state==="ok"&&currentApplied!==JSON.stringify([s.mode,s.activeSlot,s.appliedThreshold,s.appliedVotes]))delivery("","");
   $("ai_current").textContent="ใช้อยู่ "+s.mode.toUpperCase()+(s.activeSlot?" ช่อง "+s.activeSlot+" ขั้นต่ำ "+s.appliedThreshold+"%":"")+" ยืนยัน "+s.appliedVotes+" ภาพ";
 }};
 select(0);

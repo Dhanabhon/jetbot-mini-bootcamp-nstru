@@ -101,6 +101,7 @@ def test_score_log_and_reset(lesson, tmp_path):
     with pytest.raises(ValueError):
         app.handle("/mission/defaults", {})
     app.handle("/mission/defaults", {"confirm":True})
+    assert t.applied_config.adaptive
     assert 1 in t.models and t.active is None and t.mode=="classic"
     assert r.ctx.params["max_speed"] == .35 and r.settings["turn_speed"] != .55
 
@@ -140,6 +141,7 @@ def test_whole_car_sets_restore_compare_and_preserve_policy(lesson):
     assert "presets" not in app.live()["mission"]
     app.handle("/mission/defaults", {"confirm":True})
     app.handle("/mission/preset", load)
+    assert t.applied_config.adaptive
     assert t.active == 1 and t.mode == "ai" and r.voter.min_votes == 3
     assert app.ctx.trim.left_gain == .89 and app.ctx.line.roi_top == .63
     assert app.panels["pid"].driver.settings["max_speed"] == .59

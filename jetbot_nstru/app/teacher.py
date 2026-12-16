@@ -6,9 +6,10 @@ import re
 import threading
 
 import cv2
+import numpy as np
 
 from .. import sign_learning as ml
-from ..signs import Detection, SignConfig, SignVoter, classify, detect_sign, sign_features
+from ..signs import Detection, STUDIO_CONFIG, SignVoter, classify, detect_sign, sign_features
 from .core import Panel
 from .signs import DATASET_DIR, Viewer, render
 from .teacher_ui import CONTROLS, SCRIPT
@@ -32,7 +33,7 @@ class Teacher(Panel):
         self.folder = Path(directory)
         self.viewer = Viewer(str(self.folder), ml.NAMES)
         self.features = ml.Features(demo)
-        self.config = self.applied_config = SignConfig()
+        self.config = self.applied_config = STUDIO_CONFIG
         self.models = {}
         self.message = ""
         for slot in range(1, 4):
@@ -48,6 +49,9 @@ class Teacher(Panel):
         self.applied_threshold, self.applied_votes = .7, 4
         self.scores, self.history = [], []
         self.training = False
+        self.input_preview = None
+        self.input_time = float("-inf")
+        self.status = "idle"
         self.stop = threading.Event()
         self.progress = {}
         self.last = float("-inf")
@@ -61,13 +65,14 @@ class Teacher(Panel):
     def state(self):
         with self._lock:
             return dict(counts=dict(self.viewer.counts), minimum=self.minimum, demo=self.demo,
+                        inputPreview=self.input_preview, trainStatus=self.status,
                         training=self.training, progress=dict(self.progress), history=list(self.history),
                         message=self.message, scores=self.scores, classic=self.classic,
                         preview=self.preview, mode=self.mode, activeSlot=self.active,
                         threshold=self.threshold, votes=self.votes, scene=self.scene,
                         balance=round(self.config.turn_balance*100), extent=round(self.config.square_extent*100),
                         appliedThreshold=round(100*self.applied_threshold), appliedVotes=self.applied_votes,
-                        models={str(i): {k: m[k] for k in ("accuracy", "count", "validation")}
+                        models={str(i): {k: m[k] for k in ("accuracy", "count", "validation", "method", "matrix", "fallback") if k in m}
                                 for i, m in self.models.items()})
 
     def _files(self, label):
@@ -120,6 +125,7 @@ class Teacher(Panel):
             raise ValueError("รอให้ฝึกเสร็จ หรือหยุดฝึกก่อน")
         if action == "/scene" and self.demo:
             self.scene = label
+            self.input_preview = None
             self.last = float("-inf")
         elif action == "/snap":
             if self.ctx.clock() - self.last > 1:
@@ -169,8 +175,9 @@ class Teacher(Panel):
             rate = data.get("rate")
             if rate not in (.1, .5, 1.5) or type(data.get("augment")) is not bool:
                 raise ValueError("ตรวจค่าฝึกอีกครั้ง")
+            self.status = "reading"
             self.stop.clear()
-            self.training, self.progress, self.history = True, dict(epochs=epochs), []
+            self.training, self.progress, self.history = True, dict(epochs=epochs, slot=slot), []
             self.message, self.scores = "กำลังอ่านภาพ", []
             self.worker = threading.Thread(target=self._train, args=(slot, epochs, rate, data["augment"]), daemon=True)
             self.worker.start()
@@ -179,11 +186,16 @@ class Teacher(Panel):
             if slot not in self.models:
                 raise ValueError("ยังไม่มีโมเดลในช่องนี้")
             self.preview, self.scores = slot, []
+            self.input_preview = None
             self.message = "ยกป้ายให้กล้องดู"
         elif action == "/deploy":
             mode = data.get("mode")
             if mode not in ("classic", "ai", "hybrid"):
                 raise ValueError("เลือกวิธีอ่านป้าย")
+            if mode != "classic" and data.get("slot", self.preview) != self.preview:
+                raise ValueError("ช่องที่เลือกเปลี่ยนไป กรุณาทดสอบอีกครั้ง")
+            if data.get("votes", self.votes) != self.votes or data.get("threshold", self.threshold) != self.threshold:
+                raise ValueError("กำลังปรับค่า รอให้ค่าบนรถตรงกันแล้วกดใช้อีกครั้ง")
             if mode != "classic" and (not self.scores or self.preview not in self.models or
                                       self.ctx.clock() - self.last > 1):
                 raise ValueError("ทดสอบโมเดลกับภาพสดก่อนใช้งาน")
@@ -193,7 +205,8 @@ class Teacher(Panel):
             self.race.detector = self.detect
             self.race.voter = SignVoter(2*self.votes-1, self.votes)
             self.applied_threshold, self.applied_votes = self.threshold / 100., self.votes
-            self.message = "เลือกวิธีอ่านป้ายสำหรับรอบต่อไปแล้ว"
+            self.message = "ตั้งค่าวิธีอ่านป้ายสำเร็จแล้ว"
+            return dict(self.state(), applied=True)
         else:
             return None
         return self.state()
@@ -203,25 +216,34 @@ class Teacher(Panel):
             with self._lock:
                 self.progress.update(values)
                 if "epoch" in values:
+                    self.status = "fitting"
                     self.message = "กำลังฝึก"
                     self.history.append(values)
         try:
             result = ml.fit(self.folder, self.features, epochs, rate, augment, self.stop, report)
             if result is None or self.stop.is_set():
+                self.status = "cancelled"
                 self.message = "หยุดฝึกแล้ว เก็บโมเดลเดิมไว้"
             else:
+                self.status = "saving"
                 ml.save(self.path(slot), result)
                 with self._lock:
                     self.models[slot] = result
                     self.preview = slot
+                    self.input_preview = None
+                    self.progress["best"] = result["accuracy"]
+                    self.status = "complete"
                     self.message = "บันทึกโมเดลช่อง {} แล้ว ลองยกป้ายใหม่ให้กล้องดู".format(slot)
         except Exception as exc:
+            self.status = "error"
             self.message = "ฝึกไม่ได้ ตรวจภาพ พื้นที่ว่าง และ ResNet18 ({})".format(str(exc)[:120])
         finally:
             self.training = False
 
     def predict(self, frame, slot):
         m = self.models[slot]
+        if m.get("method", ml.FULL) == ml.CROP:
+            frame = ml.model_input(frame, ml.CROP, sign_features(frame, STUDIO_CONFIG))
         return ml.softmax(ml.normalize(self.features(frame), m["center"]) @ m["weights"])
 
     def detect(self, frame, cfg):
@@ -241,19 +263,40 @@ class Teacher(Panel):
             reason = "ต่ำกว่าเกณฑ์ {}%".format(round(100*self.applied_threshold))
         elif not feature:
             reason = "ไม่พบกรอบป้าย"
-        elif self.mode == "hybrid" and classify(feature, self.applied_config).label != name:
-            reason = "Classic อ่านต่างกัน"
+        elif self.mode == "hybrid":
+            classic = classify(feature, self.applied_config)
+            if classic is None or classic.label != name:
+                reason = "Classic อ่านต่างกัน"
         self.reading = (name, score, reason)
         return None if reason else Detection(name, score, feature.box)
 
     def halt(self, message):
         self.last = float("-inf")
         self.scores = []
+        self.input_preview = None
+
+    def _preview_input(self, frame, feature, now):
+        model = self.models.get(self.preview)
+        method = model.get("method", ml.FULL) if model else ml.CROP
+        if (self.input_preview and self.input_preview["method"] == method
+                and self.input_preview["found"] == bool(feature) and 0 <= now-self.input_time < .2):
+            return
+        image = ml.model_input(frame, method, feature)
+        if self.demo:
+            image = cv2.resize(image[:150], (16, 12), interpolation=cv2.INTER_AREA)
+        else:
+            image = cv2.resize(image, (224, 224))
+        ok, jpg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 78])
+        self.input_time = now
+        self.input_preview = dict(method=method, src=base64.b64encode(jpg).decode("ascii") if ok else "",
+                                  found=bool(feature), small=bool(feature and min(feature.box[2:]) < 32),
+                                  dark=bool(np.mean(image) < 50))
 
     def step(self, frame, now, fps):
         self.viewer.put_frame(frame)
         self.last = now
         features = sign_features(frame, self.config)
+        self._preview_input(frame, features, now)
         classic = classify(features, self.config) if features else None
         self.classic = classic.label.lower() if classic else "none"
         if not self.training and self.preview:

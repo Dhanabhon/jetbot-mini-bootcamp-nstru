@@ -147,14 +147,20 @@ test("offline six-class sign workshop, training and deployment", async ({page}) 
   await page.locator("#ai_close").click();
   await steps.nth(1).click();
   await page.locator("#ai_train").click();
-  await expect(page.locator("#ai_progress")).toContainText("10/10");
+  await expect(page.locator("#ai_progress")).toContainText("30/30");
+  await expect(page.locator("#ai_meter")).toHaveJSProperty("value",100);
   await steps.nth(2).click();
   await expect(page.locator("#ai_models button")).toContainText("30 ภาพ");
   await expect(page.locator("#ai_scores progress")).toHaveCount(6);
+  await expect(page.locator("#ai_input")).toBeVisible();
+  await page.locator("#ai_result summary").click();
+  await expect(page.locator("#ai_matrix tbody td")).toHaveCount(36);
   await steps.nth(3).click();
   await page.locator("#ai_mode").selectOption("hybrid");
   await page.locator("#ai_apply").click();
   await expect(page.locator("#ai_current")).toContainText("HYBRID");
+  await expect(page.locator("#ai_delivery")).toContainText("สนามจำลองสำเร็จ");
+  await expect(page.locator("#ai_delivery")).toContainText("ช่อง 1");
   await page.locator("#ai_mode").selectOption("classic");
   await page.locator("#ai_apply").click();
   await expect(page.locator("#ai_current")).toContainText("CLASSIC");
@@ -443,3 +449,27 @@ for (const raw of ["{", '[{"kp":"bad"}]']) {
     expect(errors).toEqual([]);
   });
 }
+
+test("apply waits for acknowledgement, a failed send is never shown as success", async ({page})=>{
+  await page.goto("http://127.0.0.1:18082", {waitUntil:"domcontentloaded"});
+  await page.getByRole("tab",{name:"สอน AI"}).click();
+  await page.locator("#ai_steps button").nth(3).click();
+  await page.locator("#ai_mode").selectOption("classic");
+  const apply=page.locator("#ai_apply"), feedback=page.locator("#ai_delivery");
+  let respond!:()=>void;
+  const held=new Promise<void>(resolve=>{respond=resolve;});
+  await page.route("**/signs/deploy",async route=>{
+    await held;
+    await route.fulfill({status:503,json:{error:"ลองใหม่"}});
+  });
+  await apply.click();
+  await expect(apply).toBeDisabled();
+  await expect(feedback).toHaveAttribute("data-state","pending");
+  respond();
+  await expect(feedback).toHaveAttribute("data-state","error");
+  await expect(feedback).not.toContainText("สำเร็จ");
+  await page.unroute("**/signs/deploy");
+  await apply.click();
+  await expect(feedback).toHaveAttribute("data-state","ok");
+  await expect(feedback).toContainText("CLASSIC");
+});

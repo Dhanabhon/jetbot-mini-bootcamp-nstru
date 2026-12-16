@@ -7,7 +7,7 @@ from .mission import LIMITS
 from .pid import LIMITS as PID_LIMITS
 from .line import LIMITS as LINE_LIMITS
 from .driving import STAGES
-from ..signs import SignConfig, SignVoter
+from ..signs import STUDIO_CONFIG, SignVoter
 
 
 def fingerprint(teacher, slot):
@@ -17,6 +17,8 @@ def fingerprint(teacher, slot):
     if model is None:
         raise ValueError("ไม่พบโมเดลเดิมในช่องนี้")
     digest = hashlib.sha256()
+    if model.get("method", "full-v1") != "full-v1":
+        digest.update(model["method"].encode("ascii"))
     for k in ("center", "weights"):
         digest.update(model[k].tobytes())
     return digest.hexdigest()
@@ -108,7 +110,7 @@ class Presets:
             t.mode, t.active, t.preview = v["reader"], v["slot"], v["slot"]
             t.threshold, t.applied_threshold = round(v["confidence"]*100), v["confidence"]
             t.votes = t.applied_votes = v["votes"]
-            t.config = t.applied_config = SignConfig(turn_balance=v["balance"], square_extent=v["extent"])
+            t.config = t.applied_config = STUDIO_CONFIG._replace(turn_balance=v["balance"], square_extent=v["extent"])
             t.scores, t.reading = [], None
             r.detector, r.voter = t.detect, SignVoter(2*t.votes-1, t.votes)
             r.camera_at = None  # wait for the restored detector to process a fresh frame

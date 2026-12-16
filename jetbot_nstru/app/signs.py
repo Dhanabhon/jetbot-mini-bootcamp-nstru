@@ -94,6 +94,9 @@ def render(frame, features, confirmed, mask_name, fps, cfg=SignConfig()):
     detection = classify(features, cfg) if features else None
     status = "{}  {}".format("SIGN " + confirmed if confirmed else "-", describe(features))
     out = draw_overlay(frame, VizState(fsm_state=status, sign=detection, fps=fps))
+    if features and not detection:
+        x, y, w, h = features.box
+        cv2.rectangle(out, (x, y), (x+w-1, y+h-1), TEXT_COLOR, 2)
     bottom = int(frame.shape[0] * cfg.search_bottom)
     cv2.line(out, (0, bottom), (frame.shape[1] - 1, bottom), TEXT_COLOR, 1)  # signs are only searched above this
     if mask_name == "none":
@@ -156,5 +159,6 @@ document.addEventListener("keydown", e => {
     def step(self, frame, now, fps):
         self.viewer.put_frame(frame)
         features = sign_features(frame)
-        confirmed = self.voter.update(classify(features).label if features else None)
+        detection = classify(features) if features else None
+        confirmed = self.voter.update(detection.label if detection else None)
         return render(frame, features, confirmed, self.viewer.current_mask(), fps), None

@@ -14,7 +14,7 @@ from .teacher import Teacher
 from .race import KeyPresses, LinePanel, RacePanel as BaseRacePanel, TrimPanel
 
 
-VERSION = "0.5.0-beta.14"
+VERSION = "0.5.0-beta.15"
 
 
 class Tuning(PidPanel):
@@ -207,6 +207,7 @@ class Workshop(App):
             race.classroom = self.lesson
         if isinstance(self.teacher, Teacher):
             self.teacher.race = self.panels["mission"]
+            self.teacher.race.detector = self.teacher.detect
 
     def racing(self):
         race = self.panels["mission"]
