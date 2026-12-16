@@ -2,6 +2,7 @@
 
 "Watch only" runs the FSM without the motors: carry the robot along the track by hand and see what it would do.
 """
+from collections import deque
 import csv
 import math
 import json
@@ -10,7 +11,7 @@ import time
 
 from .. import fsm
 from ..fsm import DONE, FOLLOW, PARK_APPROACH, STOP_WAIT, MissionConfig, MissionState, Observation
-from ..line import detect_line, track_shape, lane_heading, through_cross
+from ..line import detect_line, track_shape, lane_heading, visible_stem
 from . import race_ui, driving_ui
 from .driving import Driving, PROFILES
 from .race_support import Marker, PassedSign, RunReview, readiness
@@ -382,6 +383,7 @@ $("mission_save").addEventListener("click", () => act("save"));
         if self.started is None:
             self.started = self._last = now
         dt, self._last = max(now - self._last, 1e-3), now
+        self.intervals.append(dt)
         self.elapsed = now - self.started
         previous = self.run_state
         task = self.practice
@@ -400,9 +402,11 @@ $("mission_save").addEventListener("click", () => act("save"));
                 self._event("SIGN", observation.sign)
                 self._finish("ยืนยันป้าย " + observation.sign, True)
             return fsm.Command("stop"), None
-        if previous.mode == fsm.THINK and previous.road_lost_at is not None:
-            # A dark patch or a bare bar is not a recovered road.
-            if observation.shape == "wide" or (observation.shape == "cross" and not through_cross(line_result)):
+        # A black frame and a bare transverse bar are contours too. Check
+        # the road on every departure, including after the mandatory stop.
+        if (previous.mode in (fsm.THINK, STOP_WAIT)
+                or (previous.mode in (FOLLOW, PARK_APPROACH) and observation.shape in ("wide", "cross"))):
+            if not visible_stem(line_result):
                 observation = observation._replace(line_found=False)
         ready = self.marker.update(line_result, observation, self.cfg, now)
         # Keep the observed position in the monitor. A confirmed green can
@@ -427,13 +431,24 @@ $("mission_save").addEventListener("click", () => act("save"));
         # On an early trigger the black bar can still be outside the ROI.
         # Approach slowly until it is visible or the green reaches the near
         # zone. A lone green flash on a clear lane only slows this frame.
+        creeping = False
         if (previous.mode == FOLLOW and not previous.locked and task != "line"
                 and self.marker.count
                 and observation.green_bottom >= self.cfg.green_trigger
                 and (self.marker.cross or (self.marker.count >= 2 and observation.green_bottom >= .85))
                 and not ready and self.marker.waiting is None):
+            # A marker on the nearer arm may lead the actual crossing.
+            # Never creep again after braking or use this as proof of a cross.
+            if not self.marker.cross and visible_stem(line_result, approaching=True):
+                if self.marker.creep_since is None:
+                    self.marker.creep_since = now
+                creeping = now - self.marker.creep_since < .45
+            if not creeping:
+                self.marker.waiting = now
+                self._event("WAIT GREEN", "รอยืนยันจุดเขียวและเส้นตัด")
+        if (self.marker.creep_since is not None and not creeping and not ready
+                and self.marker.waiting is None):
             self.marker.waiting = now
-            self._event("WAIT GREEN", "รอยืนยันจุดเขียวและเส้นตัด")
         if self.marker.waiting is not None:
             if now - self.marker.waiting >= 1.6 or not observation.line_found:
                 self._fault("ยืนยันจุดเขียวกับเส้นตัดไม่ได้ ตรวจตำแหน่งจุดเขียว เส้นดำ และกรอบมองเส้น")
@@ -502,10 +517,14 @@ $("mission_save").addEventListener("click", () => act("save"));
         if mode == FOLLOW:
             # At low camera rates an unsigned junction can pass between
             # frames. Bound travel per frame, even before seeing green.
-            fps = self.monitor["fps"]
+            # HUD smoothing hides slow frames. Remember recent worst-case
+            # spacing and budget travel for the next image conservatively.
+            fps = min(self.monitor["fps"], 1. / max(self.intervals))
+            if creeping:
+                limit = min(limit, .18)
             if self.driving.profile == "nstru" and task != "line" and fps > 0:
                 floor = max(self.driving.values.get(k, 0) for k in ("launch", "left", "right")) / 100.
-                step = .04 if self.marker.count and not self.marker.cross else .08
+                step = .04 if self.marker.count else .08
                 limit = min(limit, max(floor, step * fps))
             # Begin slowing on the first candidate, before majority voting.
             if ((self.monitor["sign"] and not detail) or self.monitor["candidate"]
@@ -513,8 +532,8 @@ $("mission_save").addEventListener("click", () => act("save"));
                 limit = min(limit, self.cfg.sign_speed)
             if self.marker.count or self.run_state.locked:
                 limit = min(limit, self.cfg.approach_speed)
-                if (self.marker.count and not ready and self.monitor["fps"] > 0
-                        and self.cfg.green_confirm / self.monitor["fps"] >= .6):
+                if (self.marker.count and not ready and fps > 0
+                        and self.cfg.green_confirm / fps >= .6):
                     floor = max(self.driving.values.get(k, 0) for k in ("launch", "left", "right")) / 100.
                     limit = min(limit, max(floor, .75*self.cfg.approach_speed))
             if observation.shape == "curve" or abs(observation.heading or 0) > .08:
@@ -579,6 +598,7 @@ $("mission_save").addEventListener("click", () => act("save"));
 
     def _new_run(self):
         self.run_state = MissionState()
+        self.intervals = deque(maxlen=12)
         self.events = []
         self.scored = False
         self.parking = False

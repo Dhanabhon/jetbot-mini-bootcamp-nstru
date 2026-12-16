@@ -77,8 +77,8 @@ def detect_line(frame: np.ndarray, cfg: LineConfig = LineConfig()) -> LineResult
         gx, gy, gw, gh = cv2.boundingRect(green)
         green_box = (gx + x0, gy + y0, gw, gh)
 
-    # One end of an angled bar may enter a top corner before the marker
-    # or the T is visible. It must not dominate PID or invalidate heading.
+    # A detached arm can enter at the top or linger at the bottom after
+    # crossing. Keep it from pulling PID away from a single visible stem.
     contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]
     candidates = [c for c in contours if cv2.contourArea(c) >= cfg.min_line_area]
     if len(contours) > 1:
@@ -88,7 +88,8 @@ def detect_line(frame: np.ndarray, cfg: LineConfig = LineConfig()) -> LineResult
             if (y + h >= .9 * height and h >= .6 * height and w < .4 * width
                     and cv2.contourArea(contour) >= cfg.min_line_area):
                 stems.append(contour)
-            elif y + h < .55 * height and (x == 0 or x + w == width) and w < .5 * width:
+            elif ((y + h < .55 * height or y > .45 * height)
+                  and (x == 0 or x + w == width) and w < .5 * width):
                 corners.append(contour)
         if len(stems) == 1 and len(corners) == 1:
             cv2.drawContours(mask, corners, -1, 0, cv2.FILLED)
@@ -148,6 +149,30 @@ def _level_bar(mask):
         return mask
     matrix = np.array([[1., 0., 0.], [-slope, 1., slope*w/2]])
     return cv2.warpAffine(mask, matrix, (w, h), flags=cv2.INTER_NEAREST)
+
+
+def visible_stem(line, approaching=False):
+    """Check for a narrow road in consecutive rows, independent of a wide bar."""
+    if not line.found:
+        return False
+    black = line.mask != 0
+    h, w = black.shape
+    depth = max(4, h//6)
+    if approaching:
+        # A leading arm near the top, with a centred stem still below it.
+        if not (black[:h//2].mean(axis=1) >= .25).any():
+            return False
+        if (black[h//2:, w//3:2*w//3].sum(axis=1) < .02*w).any():
+            return False
+        bands = [black[-depth:]]
+    else:
+        bands = [black[:depth], black[-depth:]]
+    for band in bands:
+        width = band.sum(axis=1)
+        middle = band[:, w//3:2*w//3].sum(axis=1)
+        if ((middle >= .02*w) & (width <= .28*w)).mean() >= .8:
+            return True
+    return False
 
 
 def through_cross(line):

@@ -41,7 +41,7 @@ class PassedSign:
 
 class Marker:
     def __init__(self):
-        self.waiting = None
+        self.waiting = self.creep_since = None
         self.clear_evidence()
 
     def clear_evidence(self):

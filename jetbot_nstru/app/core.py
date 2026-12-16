@@ -355,6 +355,19 @@ def _open_oled():
         return None
 
 
+class CameraRate:
+    """HUD rate based only on completed intervals, shared with the simulator."""
+
+    def __init__(self, now, fps=None):
+        self.last, self.fps = now, fps
+
+    def sample(self, now):
+        instant = 1. / max(now - self.last, .001)
+        self.fps = instant if self.fps is None else .9*self.fps + .1*instant
+        self.last = now
+        return self.fps
+
+
 def run(panel_types, title, argv=None, options=None, discovery=None):
     """Open the hardware, serve the page and run the camera loop until Ctrl+C."""
     # Closing the Jupyter Terminal tab sends SIGHUP; without this the motors keep their last command.
@@ -411,7 +424,7 @@ def run(panel_types, title, argv=None, options=None, discovery=None):
     print("ค่าที่โหลดจาก {}: {}".format(PARAMS_PATH, ctx.params or "(ยังไม่มี ใช้ค่าเริ่มต้น)"))
     if ctx.oled is not None:
         print("ถ้าจอ OLED ถูกเขียนทับ สั่ง sudo systemctl stop nstru_status jetbotmini_stats ก่อน")
-    moving, fps, last = False, None, time.monotonic()
+    moving, rate = False, CameraRate(time.monotonic())
     with server, camera:
         try:
             if discovery is not None:
@@ -419,9 +432,7 @@ def run(panel_types, title, argv=None, options=None, discovery=None):
             while True:
                 frame = camera.read()
                 now = time.monotonic()
-                instant = 1.0 / max(now - last, 1e-3)
-                fps = instant if fps is None else 0.9 * fps + 0.1 * instant  # smoothed so the HUD is readable
-                last = now
+                fps = rate.sample(now)
                 if discovery is None:
                     picture, motors = step(frame, now, fps)
                     moving = drive(robot, motors, moving)

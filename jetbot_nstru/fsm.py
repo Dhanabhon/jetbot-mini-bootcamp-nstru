@@ -91,7 +91,7 @@ class MissionState(NamedTuple):
             return LEFT
         if self.mode == TURN_RIGHT:
             return RIGHT
-        if self.mode == ALIGN and self.after_cross in (LEFT, RIGHT):
+        if self.mode in (ALIGN, FAILED) and self.after_cross in (LEFT, RIGHT):
             return self.after_cross
         return None
 
@@ -194,9 +194,17 @@ def _junction(state, now, cfg, changed):
 
 def _align(state, obs, now, cfg):
     # Pivot gently around the axle. Never drive forward to search for an exit.
-    if (now-state.entered_at >= 1.4 or not obs.line_found or obs.heading is None
-            or obs.shape not in ("lane", "curve") or obs.green_bottom is not None):
+    if (now-state.entered_at >= 1.4 or obs.shape in ("T", "cross")
+            or obs.green_bottom is not None
+            or (state.road_lost_at is not None and now-state.road_lost_at >= .65)):
         return _enter(state, FAILED, now), Command("stop", display="ALIGN LOST")
+    if not obs.line_found or obs.heading is None or obs.shape not in ("lane", "curve"):
+        since = now if state.road_lost_at is None else state.road_lost_at
+        return state._replace(road_lost_at=since, count=0, road_frames=0), Command("stop")
+    if state.road_lost_at is not None:
+        if not state.road_frames:
+            return state._replace(road_frames=1), Command("stop")
+        state = state._replace(road_lost_at=None, road_frames=0)
     error = obs.error + .45 * obs.heading
     if abs(error) <= .13 and abs(obs.heading) <= .12:
         if state.count + 1 >= cfg.turn_confirm:
@@ -279,10 +287,22 @@ def step(state: MissionState, obs: Observation, now: float,
         return _align(state, obs, now, cfg)
 
     if state.mode == STOP_WAIT:
+        if obs.shape == "T":
+            return _enter(state, FAILED, now), Command("stop", display="CHECK ROAD")
         if now - state.entered_at < cfg.stop_time:
+            # Keep the full stop duration. A dropout requires a stable return.
+            if not obs.line_found:
+                state = state._replace(road_lost_at=now, road_frames=0)
+            elif state.road_lost_at is not None:
+                state = state._replace(road_frames=1)
             return state, Command("stop")
-        if not obs.line_found:
-            return _enter(state, FAILED, now), Command("stop", display="LOST STOP")
+        if not obs.line_found or state.road_lost_at is not None:
+            if not cfg.demo or now - state.entered_at >= cfg.stop_time + .8:
+                return _enter(state, FAILED, now), Command("stop", display="LOST STOP")
+            if not obs.line_found:
+                return state._replace(road_lost_at=now, road_frames=0), Command("stop")
+            if not state.road_frames:
+                return state._replace(road_frames=1), Command("stop")
         return (_enter(state, CROSS, now, after_cross=None),
                 Command("drive", cfg.cross_speed, cfg.cross_speed))
 

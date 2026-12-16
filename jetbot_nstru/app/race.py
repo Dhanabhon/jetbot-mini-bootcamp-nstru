@@ -181,13 +181,15 @@ panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.ke
                   not self.run_state.turn_direction and self.run_state.pending):
                 self.resume_sign = self.run_state
                 why += " วางก่อนแยกเดิม หากพักนานให้เริ่มก่อนป้าย"
+            elif self.run_state.turn_direction:
+                why += " จัดรถให้ตรงบนเส้นทางออกของแยก หลังจุดเขียวเดิม"
             elif self.run_state.locked:
                 why += " วางบนเส้นหลังจุดเขียวเดิม ก่อนถึงป้ายถัดไป"
             elif self.run_state.mode in ("THINK", "FAILED", "STOP_WAIT"):
                 why += " วางก่อนป้ายเพื่ออ่านใหม่"
             elif self.run_state.mode == "ALIGN" and not self.run_state.turn_direction:
                 why += " วางรถกลับบนเส้นก่อนถึงแยก"
-            elif self.run_state.mode == CROSS or self.run_state.turn_direction:
+            elif self.run_state.mode == CROSS:
                 why += " จัดรถให้ตรงบนเส้นทางออกของแยก"
         self.replacements += 1
         self._event("PAUSE", why)

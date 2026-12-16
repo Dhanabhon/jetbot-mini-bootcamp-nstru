@@ -10,7 +10,7 @@ import time
 import cv2
 import numpy as np
 
-from jetbot_nstru.app.core import Context
+from jetbot_nstru.app.core import CameraRate, Context
 from jetbot_nstru.app.studio import Workshop, ManualPanel, Tuning, studio_page
 from jetbot_nstru.app.live import live_routes
 from jetbot_nstru.app.race import RacePanel, TrimPanel, LinePanel
@@ -149,7 +149,32 @@ class DemoRace(RacePanel):
         return state
 
 
-def serve(directory, launch=False, port=18080):
+class DriveTimeline:
+    """Apply the old wheel command until the new image has been processed."""
+
+    def __init__(self):
+        self.world = None
+        self.motors = None
+        self.last = self.deadline = 0.
+
+    def advance(self, world, now):
+        if self.world is world and self.motors:
+            dt = min(now, self.deadline) - self.last
+            if dt > 0:
+                world.advance(self.motors, dt)
+        else:
+            self.motors = None
+        self.world, self.last = world, now
+
+    def apply(self, world, motors, captured, completed, stop_at=None):
+        self.advance(world, completed)
+        self.deadline = captured + .30
+        if stop_at is not None:
+            self.deadline = min(self.deadline, stop_at)
+        self.motors = motors if completed < self.deadline else None
+
+
+def serve(directory, launch=False, port=18080, camera_ms=50, processing_ms=0):
     title = "DEMO · สนามจำลอง · บันทึกชั่วคราว"
     ctx = Context({}, save=lambda **data: ctx.params.update(data), battery=lambda: 12.1)
     teacher = Teacher(ctx, directory, demo=True)
@@ -175,26 +200,31 @@ def serve(directory, launch=False, port=18080):
         if launch:
             import webbrowser
             webbrowser.open(f"http://127.0.0.1:{port}/")
-        last = time.monotonic()
+        clock = CameraRate(time.monotonic()-camera_ms/1000., 1000./camera_ms)
+        drive = DriveTimeline()
         while True:
-            now = time.monotonic()
             with app.gate:
+                now = time.monotonic()
                 if app.active == "mission":
                     if race.started is None or course.practice != race.practice:
                         course = Course(race.practice, race.driving.route)
+                    drive.advance(course, now)
                     frame = course.frame(now, teacher.scene)
                     world = course
                 else:
+                    drive.advance(track, now)
                     frame = track.frame()
                     if app.active == "signs":
                         draw_sign(frame, teacher.scene, now)
                     world = track
-                image, motors = app.step(frame, now, 20.)
-                world.advance(motors, min(.1, now - last))
-            last = now
+                if processing_ms:
+                    time.sleep(processing_ms/1000.)
+                image, motors = app.step(frame, now, clock.sample(now))
+                stop_at = race.motor_stop_at if world is course else None
+                drive.apply(world, motors, now, time.monotonic(), stop_at)
             server.push(image)
             discovery.frame_processed()
-            time.sleep(max(0., .05 - (time.monotonic() - now)))
+            time.sleep(max(0., camera_ms/1000. - (time.monotonic() - now)))
 
 
 if __name__ == "__main__":
@@ -202,7 +232,11 @@ if __name__ == "__main__":
     parser.add_argument("--open", action="store_true", help="Open the demo in your browser")
     parser.add_argument("--child", action="store_true")
     parser.add_argument("--port", type=int, default=18080)
+    parser.add_argument("--camera-ms", type=int, default=50, help="Target interval between frames")
+    parser.add_argument("--processing-ms", type=int, default=0, help="Extra processing delay per frame")
     args = parser.parse_args()
+    if not 1 <= args.camera_ms <= 1000 or not 0 <= args.processing_ms <= 1000:
+        parser.error("Use 1–1000 ms for the camera and 0–1000 ms for processing")
     if args.child:
         def parent_watch():
             sys.stdin.buffer.read()
@@ -211,6 +245,6 @@ if __name__ == "__main__":
         threading.Thread(target=parent_watch, daemon=True).start()
     try:
         with tempfile.TemporaryDirectory() as folder:
-            serve(folder, args.open, args.port)
+            serve(folder, args.open, args.port, args.camera_ms, args.processing_ms)
     except KeyboardInterrupt:
         pass

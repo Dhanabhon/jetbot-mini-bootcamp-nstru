@@ -9,12 +9,12 @@ import pytest
 from jetbot_nstru import fsm
 from jetbot_nstru.app.core import Context
 from jetbot_nstru.app.studio import RacePanel, Workshop
-from studio_demo import Course
+from studio_demo import CameraRate, Course, DriveTimeline
 from test_app import line_frame
 from test_race import FakeKey, press
 
 
-def complete_course(tmp_path, roi, speed, rate=None, seed=None, course=None):
+def complete_course(tmp_path, roi, speed, rate=None, seed=None, course=None, latency=0.):
     rng = Random(seed)
     key = FakeKey()
     ctx = Context(dict(roi_top=roi, max_speed=speed, min_speed=min(.2, speed),
@@ -31,23 +31,26 @@ def complete_course(tmp_path, roi, speed, rate=None, seed=None, course=None):
     press(panel, key, .1)
     course = course or Course("full")
     now = .25
+    clock = CameraRate(now-.05, 20.)
+    drive = DriveTimeline()
     while now < 55. and panel.running:
         fps = rate or rng.choice([5, 6, 8, 10, 15, 20, 24])
+        drive.advance(course, now)
         frame = course.frame(now)
         if seed is not None:
             frame = cv2.convertScaleAbs(frame, alpha=rng.uniform(.85, 1.05), beta=rng.randrange(-5, 6))
             if rng.random() < .1:
                 frame = cv2.GaussianBlur(frame, (5, 5), 1)
         previous = panel.run_state.mode
-        _, motors = panel.step(frame, now, fps)
+        _, motors = panel.step(frame, now, clock.sample(now))
         if panel.run_state.mode == fsm.THINK:
             assert motors is None
             if previous != fsm.THINK:
                 assert panel.monitor["cross"] and panel.monitor["green_frames"] >= panel.cfg.green_confirm
         if motors:
             assert max(map(abs, motors)) <= speed + 1e-6
-        course.advance(motors, 1/fps)
-        now += 1/fps
+        drive.apply(course, motors, now, now+latency, panel.motor_stop_at)
+        now += max(1/fps, latency)
     assert panel.run_state.mode == fsm.DONE and motors is None, (settings, panel.events[-5:])
     assert panel.junctions == ["ตรงไป", "LEFT", "ตรงไป", "RIGHT", "STOP", "PARKING"]
     assert panel.replacements == 0
@@ -100,3 +103,21 @@ def test_independent_power_crop_and_angle(tmp_path, seed):
     roi = rng.choice([.35, .5, .55, .65, .75, .8, .85, .9])
     speed = rng.choice([.25, .35, .55, 1.])
     complete_course(tmp_path, roi, speed, seed=seed, course=AngledCourse(angle, thickness))
+
+
+@pytest.mark.parametrize("fps", [5, 10, 20])
+@pytest.mark.parametrize("latency", [.01, .035, .065])
+@pytest.mark.parametrize("angle", [-15, 0, 15])
+def test_processing_delay(tmp_path, fps, latency, angle):
+    complete_course(tmp_path, .55, .35, rate=fps, latency=latency, course=AngledCourse(angle, 18))
+
+
+@pytest.mark.parametrize("seed", range(3000, 3300))
+def test_delay_with_jitter_and_tuning(tmp_path, seed):
+    rng = Random(seed)
+    angle = rng.randint(-15, 15)
+    thickness = rng.choice([12, 16, 20, 24])
+    roi = rng.choice([.35, .5, .55, .65, .75, .8, .85, .9])
+    speed = rng.choice([.25, .35, .55, 1.])
+    latency = rng.choice([.01, .02, .035])
+    complete_course(tmp_path, roi, speed, seed=seed, course=AngledCourse(angle, thickness), latency=latency)
