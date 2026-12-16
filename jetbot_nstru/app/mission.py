@@ -314,12 +314,15 @@ $("mission_save").addEventListener("click", () => act("save"));
             # bottom few rows. Use the standard road view for junctions and T.
             road_cfg = line_cfg._replace(roi_top=.55) if self.studio and self.practice != "line" else line_cfg
             observation, line_result, sign = observe(frame, road_cfg, self.voter, detector=detector)
-            if (road_cfg != line_cfg and self.run_state.mode in (FOLLOW, PARK_APPROACH)
+            # A short crop can see just one arm beside a green marker.
+            if (road_cfg != line_cfg and line_result.green_box is None
+                    and self.run_state.mode in (FOLLOW, PARK_APPROACH)
                     and observation.shape in ("lane", "curve")):
                 steering = detect_line(frame, line_cfg)
                 # A transverse bar at the far edge of a large crop can drag
                 # the centroid sideways before the junction reaches the car.
-                if track_shape(steering) in ("lane", "curve", "lost"):
+                if (track_shape(steering) in ("lane", "curve", "lost")
+                        and (not steering.found or abs(steering.error - observation.error) <= .35)):
                     observation = observation._replace(line_found=steering.found, error=steering.error,
                                                        shape=observation.shape if steering.found else "lost")
             self.vision_error = False
@@ -497,6 +500,13 @@ $("mission_save").addEventListener("click", () => act("save"));
         if command.kind == "drive":
             limit = min(limit, max(abs(command.left), abs(command.right)))
         if mode == FOLLOW:
+            # At low camera rates an unsigned junction can pass between
+            # frames. Bound travel per frame, even before seeing green.
+            fps = self.monitor["fps"]
+            if self.driving.profile == "nstru" and task != "line" and fps > 0:
+                floor = max(self.driving.values.get(k, 0) for k in ("launch", "left", "right")) / 100.
+                step = .04 if self.marker.count and not self.marker.cross else .08
+                limit = min(limit, max(floor, step * fps))
             # Begin slowing on the first candidate, before majority voting.
             if ((self.monitor["sign"] and not detail) or self.monitor["candidate"]
                     or self.run_state.pending):

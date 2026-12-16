@@ -1,4 +1,5 @@
 """Extended camera matrix. Run explicitly with python -m pytest -q tests/stress_studio_course.py."""
+import math
 from random import Random
 from unittest.mock import Mock
 
@@ -13,7 +14,7 @@ from test_app import line_frame
 from test_race import FakeKey, press
 
 
-def complete_course(tmp_path, roi, speed, rate=None, seed=None):
+def complete_course(tmp_path, roi, speed, rate=None, seed=None, course=None):
     rng = Random(seed)
     key = FakeKey()
     ctx = Context(dict(roi_top=roi, max_speed=speed, min_speed=min(.2, speed),
@@ -28,7 +29,7 @@ def complete_course(tmp_path, roi, speed, rate=None, seed=None):
     app.step(line_frame(), 0., 20)
     app.handle("/mission/start", {})
     press(panel, key, .1)
-    course = Course("full")
+    course = course or Course("full")
     now = .25
     while now < 55. and panel.running:
         fps = rate or rng.choice([5, 6, 8, 10, 15, 20, 24])
@@ -62,3 +63,40 @@ def test_steering_crop_and_power(tmp_path, roi, speed, rate):
 @pytest.mark.parametrize("seed", range(1000, 1100))
 def test_jitter_blur_exposure_and_tuning(tmp_path, seed):
     complete_course(tmp_path, .55, .35, seed=seed)
+
+
+class AngledCourse(Course):
+    """Change the geometry of every bar including the terminal T."""
+
+    def __init__(self, angle, thickness):
+        super().__init__("full")
+        self.rise = round(math.tan(math.radians(angle))*160)
+        self.thickness = thickness
+
+    def _bar(self, frame, y):
+        cv2.line(frame, (0, y-self.rise), (319, y+self.rise), (24,)*3, self.thickness)
+
+
+@pytest.mark.parametrize("angle", [-15, -12, -8, -4, 0, 4, 8, 12, 15])
+@pytest.mark.parametrize("thickness", [12, 18, 24])
+@pytest.mark.parametrize("fps", [5, 10, 20])
+def test_angled_course(tmp_path, angle, thickness, fps):
+    complete_course(tmp_path, .55, .35, rate=fps, course=AngledCourse(angle, thickness))
+
+
+@pytest.mark.parametrize("seed", range(1000, 1120))
+def test_angled_course_with_jitter(tmp_path, seed):
+    angle = [15, -15, 12, -12, 8, -8, 4, -4][seed % 8]
+    thickness = [12, 18, 24][seed % 3]
+    roi = [.35, .55, .7, .9][seed//4 % 4]
+    complete_course(tmp_path, roi, .35, seed=seed, course=AngledCourse(angle, thickness))
+
+
+@pytest.mark.parametrize("seed", range(2000, 2300))
+def test_independent_power_crop_and_angle(tmp_path, seed):
+    rng = Random(seed)
+    angle = rng.choice([-15, -13, -10, -6, -3, 3, 6, 10, 13, 15])
+    thickness = rng.choice([12, 16, 20, 24])
+    roi = rng.choice([.35, .5, .55, .65, .75, .8, .85, .9])
+    speed = rng.choice([.25, .35, .55, 1.])
+    complete_course(tmp_path, roi, speed, seed=seed, course=AngledCourse(angle, thickness))

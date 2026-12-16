@@ -77,7 +77,23 @@ def detect_line(frame: np.ndarray, cfg: LineConfig = LineConfig()) -> LineResult
         gx, gy, gw, gh = cv2.boundingRect(green)
         green_box = (gx + x0, gy + y0, gw, gh)
 
-    line = largest_contour(mask, cfg.min_line_area)
+    # One end of an angled bar may enter a top corner before the marker
+    # or the T is visible. It must not dominate PID or invalidate heading.
+    contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]
+    candidates = [c for c in contours if cv2.contourArea(c) >= cfg.min_line_area]
+    if len(contours) > 1:
+        stems, corners = [], []
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            if (y + h >= .9 * height and h >= .6 * height and w < .4 * width
+                    and cv2.contourArea(contour) >= cfg.min_line_area):
+                stems.append(contour)
+            elif y + h < .55 * height and (x == 0 or x + w == width) and w < .5 * width:
+                corners.append(contour)
+        if len(stems) == 1 and len(corners) == 1:
+            cv2.drawContours(mask, corners, -1, 0, cv2.FILLED)
+            candidates = [c for c in candidates if c is not corners[0]]
+    line = max(candidates, key=cv2.contourArea) if candidates else None
     if line is None:
         return LineResult(False, None, None, 0.0, 0.0, green_box, box, mask)
 
@@ -110,15 +126,44 @@ def lane_heading(line):
     return float(far - near)
 
 
+def _level_bar(mask):
+    """Estimate the angle only from a coherent black stripe on both sides."""
+    h, w = mask.shape
+    # The centre contains the longitudinal stem; exclude it from the fit.
+    x = np.r_[0:w//3:3, 2*w//3:w:3]
+    sample = mask[:, x] != 0
+    top = sample.argmax(axis=0)
+    bottom = h - sample[::-1].argmax(axis=0)
+    valid = ((top > 0) & (bottom < h) & (bottom-top >= 3) &
+             (bottom-top <= .45*h) & (sample.sum(axis=0) >= .85*(bottom-top)))
+    x = x[valid]
+    if (x < w//3).sum() < w/48 or (x >= 2*w//3).sum() < w/48:
+        return mask
+    y = (top[valid]+bottom[valid])*.5
+    dx = x-x.mean()
+    slope = dx.dot(y-y.mean()) / dx.dot(dx)
+    if not .02 <= abs(slope) <= .30:
+        return mask
+    if np.mean(np.abs(y-y.mean()-slope*dx) <= max(2, .03*h)) < .85:
+        return mask
+    matrix = np.array([[1., 0., 0.], [-slope, 1., slope*w/2]])
+    return cv2.warpAffine(mask, matrix, (w, h), flags=cv2.INTER_NEAREST)
+
+
 def through_cross(line):
     """A transverse bar with a narrow central track entering and leaving it."""
-    black = line.mask != 0
+    black = _level_bar(line.mask) != 0
     h, w = black.shape
     rows = np.flatnonzero(black.mean(axis=1) >= .65)
     if len(rows) < 3:
         return False
     top, bottom = rows[0], rows[-1] + 1
     if bottom-top > .45*h or len(rows) < .8*(bottom-top):
+        return False
+    # A rounded stem end can protrude a few pixels above a thin T.
+    # Require an actual exit continuing beyond that cap.
+    exit_lane = black[max(0, top-h//5):top, w//4:3*w//4]
+    if top < max(5, .12*h) or (exit_lane.sum(axis=1) >= .015*w).mean() < .8:
         return False
     depth = max(4, h//8)
     for band in (black[max(0, top-depth):top], black[bottom:bottom+depth]):
@@ -134,7 +179,7 @@ def track_shape(line):
     """Separate a through-cross from a terminal T and a narrow, aligned exit lane."""
     if not line.found:
         return "lost"
-    mask = line.mask
+    mask = _level_bar(line.mask)
     h, w = mask.shape
     black = mask != 0
     rows = np.flatnonzero(black.mean(axis=1) >= .65)

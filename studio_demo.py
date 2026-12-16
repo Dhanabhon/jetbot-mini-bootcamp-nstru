@@ -101,6 +101,9 @@ class Course:
             self.index += 1
             self.distance = self.rotation = 0.
 
+    def _bar(self, frame, y):
+        cv2.line(frame, (0, y), (319, y), (24,)*3, 18)
+
     def frame(self, now, scene="none"):
         label = self.route[self.index]
         frame = np.full((240, 320, 3), 226, dtype=np.uint8)
@@ -120,14 +123,14 @@ class Course:
         if label in ("T", "park"):
             y = int(166 + (self.distance-.32)*470)
             cv2.line(frame, (160, y), (160, 239), (24,)*3, 21)
-            cv2.line(frame, (0, y), (319, y), (24,)*3, 18)
+            self._bar(frame, y)
             return frame
         frame[:, 150:171] = 24
         if label == "sign":
             draw_sign(frame, scene if scene != "none" else "left", now)
         elif label != "line" and self.rotation < .32:
             y = int(180 + (self.distance-.55)*660)
-            cv2.line(frame, (0, y), (319, y), (24,)*3, 18)
+            self._bar(frame, y)
             cv2.rectangle(frame, (99, y-25), (131, y+25), (0, 210, 0), -1)
             if .08 < self.distance < .54 and self.practice in ("full", "nstru"):
                 draw_sign(frame, label, now)
