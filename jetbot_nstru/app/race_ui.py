@@ -4,7 +4,26 @@ CHECKS = """
 <style>
 /* Hallmark: NSTRU race instruments, existing Studio theme */
 /* Compact comparison stays below the start controls. */
-:root{--race-warning:var(--warning)}
+:root{--race-warning:var(--warning);--roi-steering:#4dea88;--roi-junction:#ffb141}
+#race_readout{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+#race_roi{margin-block:9px;font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums}
+#roi_key{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px}
+#roi_key span::before{content:"";display:inline-block;width:24px;border-top:3px solid;vertical-align:middle;margin-right:6px}
+#roi_key #roi_junction::before{border-top-style:dashed}
+#roi_steering{color:var(--roi-steering)}
+#roi_junction{color:var(--roi-junction)}
+#roi_junction[data-reference=true]{color:var(--muted)}
+#roi_status{display:block;margin-top:2px;text-align:right}
+@media(max-width:760px){
+  #race_roi{font-size:14px;margin-block:6px}
+  #roi_key{gap:4px 10px}
+  #roi_key span::before{width:17px;margin-right:4px}
+  #race_readout #mission_time{font-size:22px}
+}
+@media(max-width:370px){
+  #race_readout{gap:0}
+  #roi_status{text-align:left}
+}
 #race_checks,#race_review{margin:12px 0;border-block:1px solid var(--line);padding:12px 0}
 #race_checks summary,#race_review summary{cursor:pointer;font-weight:600}
 #race_checks summary:focus-visible,#race_review summary:focus-visible,#race_review button:focus-visible{
@@ -66,6 +85,24 @@ REVIEW = """
 """
 
 SCRIPT = """
+function raceRoi(s,roi){
+  const bar=$("race_roi");
+  bar.hidden=!roi;
+  if(!roi)return;
+  $("roi_steering").querySelector("b").textContent=roi.steering.toFixed(2);
+  $("roi_junction").querySelector("b").textContent=roi.junction.toFixed(2);
+  $("roi_junction").dataset.reference=String(roi.line_only);
+  const frame={steering:"กรอบตามเส้น",junction:"กรอบตรวจแยก",shared:"กรอบร่วม"}[roi.source];
+  const status=$("roi_status");
+  let text;
+  if(roi.line_only)text=roi.found?"ใช้เฉพาะกรอบตามเส้น":"กรอบตามเส้นยังไม่พบเส้น";
+  else if(!roi.found)text=frame+"ยังไม่พบเส้น";
+  else if(s.running && roi.pid)text=(s.watch_only?"จำลองการเลี้ยวด้วย":"กำลังใช้")+frame;
+  else text="ดูแนวเส้นจาก"+frame;
+  if(roi.source==="shared")text+=" (สองกรอบซ้อนกัน)";
+  if(status.textContent!==text)status.textContent=text;
+}
+
 let lastReview="", selectedShot=0, savedSets=[], lastSets="", requestSet=null;
 const slotNo=()=>Number($("race_slot").value);
 function cancelSet(){requestSet=null;$("race_confirm").hidden=true;}

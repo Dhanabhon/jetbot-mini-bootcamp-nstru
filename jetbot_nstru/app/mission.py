@@ -11,7 +11,7 @@ import time
 
 from .. import fsm
 from ..fsm import DONE, FOLLOW, PARK_APPROACH, STOP_WAIT, MissionConfig, MissionState, Observation
-from ..line import detect_line, track_shape, lane_heading, visible_stem
+from ..line import detect_line, track_shape, lane_heading, visible_stem, roi_box
 from . import race_ui, driving_ui
 from .driving import Driving, PROFILES
 from .race_support import Marker, PassedSign, RunReview, readiness
@@ -46,6 +46,7 @@ ADVANCED = {
 }
 LIMITS.update({k: v[1:3] for k, v in ADVANCED.items()})
 PRACTICE = ("full", "line", "cross", "left", "right", "sign", "park")
+JUNCTION_TOP = .55
 
 
 def observe(frame, line_cfg, voter, sign_cfg=SignConfig(), detector=detect_sign):
@@ -149,7 +150,16 @@ class MissionPanel(Panel):
 """ + driving_ui.CONTROLS + """
 """ + race_ui.CHECKS + """
 <div id="race_bar" hidden>
+<div id="race_readout">
 <p class="big" id="mission_time" aria-label="เวลาที่วิ่ง">0.0 s</p>
+<div id="race_roi" hidden>
+  <div id="roi_key">
+    <span id="roi_steering">ตามเส้น <b></b></span>
+    <span id="roi_junction">ตรวจแยก <b></b></span>
+  </div>
+  <strong id="roi_status" role="status"></strong>
+</div>
+</div>
 <div class="row2"><button class="go" id="mission_start">Start</button><button class="halt" id="mission_stop">Stop (Space)</button></div>
 </div>
 <div id="mission_issue" role="status" hidden></div>
@@ -195,16 +205,23 @@ panels.mission = {body:missionBody,show(s) {
   $("mission_start").disabled = s.running; $("mission_stop").disabled = !s.running;
   $("mission_time").textContent = s.elapsed.toFixed(1) + " s";
   const m=s.monitor||{}, locked=s.running||s.paused||s.armed;
+  raceRoi(s,m.roi);
   drivingShow(s,locked);
   const task=$("mission_practice");
   if(s.classroom){
-    task.options[0].textContent=s.driving.profile==="nstru"?"แข่งเต็มสนาม (AI)":"สาธิตเต็มสนาม";
-  }
-  if(s.classroom&&!task.querySelector('[value="rehearsal"]')){
-    task.add(new Option("ซ้อมเต็มสนาม (ไม่นับคะแนน)","rehearsal"),1);
+    if(!task.querySelector('[value="rehearsal"]')){
+      task.add(new Option("ซ้อมเต็มสนาม","rehearsal"),1);
+      for(const option of task.options){
+        if(option.value!=="full")option.textContent+=" (ไม่นับคะแนน)";
+      }
+    }
+    const full=task.querySelector('[value="full"]');
+    const score=s.watch_only?"ไม่นับคะแนน":s.simulator?"นับคะแนนจำลอง":"นับคะแนน";
+    const label=s.driving.profile==="nstru"?"แข่ง NSTRU (AI) · "+score:"สาธิตเต็มสนาม (ไม่นับคะแนน)";
+    if(full.textContent!==label)full.textContent=label;
   }
   task.value=s.rehearsal?"rehearsal":s.practice;
-  $("mission_task").textContent=raceTasks[s.practice]+(s.practice==="full"?"":" (ไม่นับคะแนน)");
+  $("mission_task").textContent=raceTasks[s.practice]+(s.classroom||s.practice==="full"?"":" (ไม่นับคะแนน)");
   $("mission_mode").textContent=s.paused?"พักรอวางรถ":s.armed?"รอกด KEY1":!s.running&&!s.result?(s.checks.some(c=>c[2]==="bad")?"รอตรวจระบบ":"พร้อม"):raceLabels[s.mode]||s.mode;
   if(s.running && m.waiting_green) $("mission_mode").textContent="หยุดรอจุดเขียวและเส้นตัด";
   if(s.running && m.waiting_road) $("mission_mode").textContent="หยุดรอภาพเส้นกลับมา";
@@ -317,8 +334,11 @@ $("mission_save").addEventListener("click", () => act("save"));
             detector = (lambda *_: None) if bypass else self.detector
             # The steering crop is tunable and may contain a sign or just the
             # bottom few rows. Use the standard road view for junctions and T.
-            road_cfg = line_cfg._replace(roi_top=.55) if self.studio and self.practice != "line" else line_cfg
+            road_cfg = line_cfg._replace(roi_top=JUNCTION_TOP) if self.studio and self.practice != "line" else line_cfg
             observation, line_result, sign = observe(frame, road_cfg, self.voter, detector=detector)
+            # Retain the exact detection used for the error. The FSM still
+            # receives the original road geometry for junctions and parking.
+            selected = line_result
             # A short crop can see just one arm beside a green marker.
             if (road_cfg != line_cfg and line_result.green_box is None
                     and self.run_state.mode in (FOLLOW, PARK_APPROACH)
@@ -328,6 +348,7 @@ $("mission_save").addEventListener("click", () => act("save"));
                 # the centroid sideways before the junction reaches the car.
                 if (track_shape(steering) in ("lane", "curve", "lost")
                         and (not steering.found or abs(steering.error - observation.error) <= .35)):
+                    selected = steering
                     observation = observation._replace(line_found=steering.found, error=steering.error,
                                                        shape=observation.shape if steering.found else "lost")
             self.vision_error = False
@@ -335,6 +356,8 @@ $("mission_save").addEventListener("click", () => act("save"));
         except Exception:
             self.vision_error = True
             self.camera_at = None
+            with self._lock:
+                self.monitor = {k: v for k, v in self.monitor.items() if k != "roi"}
             self.halt("อ่านป้าย AI ไม่ได้ หยุดรถแล้ว")
             self.level = "bad"
             self.message = "อ่านป้าย AI ไม่ได้ กลับไปทดสอบโมเดลหรือเลือก Classic"
@@ -349,6 +372,16 @@ $("mission_save").addEventListener("click", () => act("save"));
                                 sign=label, candidate=getattr(teacher, "candidate", False), confidence=round(score*100), reason=reason,
                                 votes=votes, need=self.voter.min_votes, window=window,
                                 shape=observation.shape, green=observation.green_bottom, fps=round(fps, 1))
+            if self.studio:
+                if self.practice == "line" or selected is not line_result:
+                    source = "steering"
+                elif road_cfg == line_cfg:
+                    source = "shared"
+                else:
+                    source = "junction"
+                self.monitor["roi"] = dict(steering=line_cfg.roi_top, junction=JUNCTION_TOP,
+                                           source=source, found=selected.found, pid=False,
+                                           line_only=self.practice == "line")
             reviewing = self.running
             previous, before = self.run_state, len(self.events)
             if reviewing:
@@ -371,8 +404,14 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.ctx.beep()
         left, right = motors or (0.0, 0.0)
         status = "{} {} {:.1f}s".format(mode, pending or "", elapsed) if running else "READY " + mode
-        picture = draw_overlay(frame, VizState(fsm_state=status, line_roi=line_result.roi_box, cx=line_result.cx,
-                                               cy=line_result.cy, sign=sign, steer=self.steer, motor_left=left,
+        steering_box = junction_box = None
+        if self.studio:
+            steering_box = roi_box(frame.shape, line_cfg)
+            junction_box = (line_result.roi_box if self.practice != "line" else
+                            roi_box(frame.shape, line_cfg._replace(roi_top=JUNCTION_TOP)))
+        picture = draw_overlay(frame, VizState(fsm_state=status, line_roi=selected.roi_box, cx=selected.cx,
+                                               steering_roi=steering_box, junction_roi=junction_box,
+                                               cy=selected.cy, sign=sign, steer=self.steer, motor_left=left,
                                                motor_right=right, fps=fps))
         return picture, motors
 
@@ -514,6 +553,8 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.steer = 0.
         elif observation.line_found:
             self.steer = self.pid.update(observation.error, dt)
+            if self.studio:
+                self.monitor["roi"]["pid"] = True
         speed = speed_for_error(observation.error, *self.speeds)
         limit = self.driving.ceiling
         if command.kind == "drive":

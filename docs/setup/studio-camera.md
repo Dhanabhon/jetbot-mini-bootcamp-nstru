@@ -1,6 +1,6 @@
 # ปรับกล้อง ดูแบตเตอรี่ และเชื่อมต่อรถอีกครั้ง
 
-ใช้ [JetBot Studio 0.5 Beta 16](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.16) ทั้ง Robot Universal r20 และ Desktop เพื่อใช้ทุกฟังก์ชัน ดู[ขั้นตอนติดตั้งออฟไลน์](studio-offline.md)
+ใช้ [JetBot Studio 0.5 Beta 17](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v0.5.0-beta.17) ทั้ง Robot Universal r21 และ Desktop เพื่อใช้ทุกฟังก์ชัน ดู[ขั้นตอนติดตั้งออฟไลน์](studio-offline.md)
 
 ## ก่อนถ่ายภาพสอน AI
 

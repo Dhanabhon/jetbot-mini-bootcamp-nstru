@@ -35,6 +35,9 @@ test("KEY1 approval, reload and reject a second operator", async ({
   await duplicate.close();
   await page.bringToFront();
   await page.getByRole("tab", { name: "แข่ง (KEY1)" }).click();
+  const tasks = page.locator("#mission_practice");
+  await expect(tasks.locator('option[value="full"]')).toHaveText("แข่ง NSTRU (AI) · นับคะแนน");
+  await expect(tasks.locator('option:not([value="full"])')).toHaveText(Array(9).fill(/^[^()]+ \(ไม่นับคะแนน\)$/));
   await page.getByRole("button", { name: "เตรียมแข่ง" }).click();
   await expect(page.locator("#mission_start")).toHaveText("รอกด KEY1 บนรถ");
   await expect(page.locator("#mission_time")).toHaveText("0.0 s");

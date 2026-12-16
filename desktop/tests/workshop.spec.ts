@@ -54,7 +54,18 @@ test("race practice shows decisions and stops without recording a score", async 
   await expect(page.locator("#mission_key")).toContainText("Space");
   const task = page.locator("#mission_practice");
   await expect(page.locator("#race_summary")).toContainText("AI");
-  await task.selectOption("nstru");
+  const full = task.locator('option[value="full"]');
+  await expect(full).toHaveText("แข่ง NSTRU (AI) · นับคะแนนจำลอง");
+  await expect(task.locator('option:not([value="full"])')).toHaveText(Array(10).fill(/^[^()]+ \(ไม่นับคะแนน\)$/));
+  await expect(task.locator('option[value="rehearsal"]')).toHaveText("ซ้อมเต็มสนาม (ไม่นับคะแนน)");
+  const watch = page.locator("#mission_watch_only");
+  await watch.check();
+  await expect(full).toHaveText("แข่ง NSTRU (AI) · ไม่นับคะแนน");
+  await expect(page.locator("#drive_score")).toHaveText("ดูอย่างเดียว · ไม่นับคะแนน");
+  await watch.uncheck();
+  await expect(full).toHaveText("แข่ง NSTRU (AI) · นับคะแนนจำลอง");
+  await task.selectOption({label:"ซ้อมสนาม NSTRU (ไม่นับคะแนน)"});
+  await expect(task).toHaveValue("nstru");
   await expect(page.locator("#mission_task")).toContainText("NSTRU");
   await task.selectOption("left");
   await expect(page.locator("#mission_task")).toContainText("ฝึกซ้าย");
@@ -190,6 +201,7 @@ test("demo driver, wheel trials, parking and preset route", async ({page}) => {
   await page.locator("#drive_enter").click();
   await expect(profile).toBeVisible();
   await expect(profile).toHaveValue("demo");
+  await expect(task.locator('option[value="full"]')).toHaveText("สาธิตเต็มสนาม (ไม่นับคะแนน)");
   await profile.selectOption("standard");
   await expect(page.locator("#drive_wait")).toBeVisible();
   await profile.selectOption("competition");
@@ -547,4 +559,47 @@ test("viewer pins the robot, shows both battery values and recovers", async ({pa
   await expect(page.locator("#linkDialog")).toBeVisible();
   await page.unroute("**/live/state");
   await expect(page.locator("#linkDialog")).toBeHidden();
+});
+
+test("race shows saved steering ROI, fixed junction ROI and live source", async ({page}) => {
+  await page.goto(demo, {waitUntil:"domcontentloaded"});
+  const tab = (id:string) => page.locator('nav [data-panel="'+id+'"]').click();
+  const save = async (value:string) => {
+    await tab("line");
+    const input = page.locator("#line_roi_top");
+    await expect(input).toBeVisible();
+    const sent = page.waitForResponse("**/line/set");
+    await input.fill(value);
+    expect((await (await sent).json()).roi_top).toBe(Number(value));
+    const saved = page.waitForResponse("**/line/save");
+    await page.locator("#line_save").click();
+    expect((await (await saved).json()).saved).toBe(true);
+  };
+  await save("0.80");
+  await tab("pid");
+  await expect(page.locator("#race_roi")).toBeHidden();
+  await tab("mission");
+  const status = page.locator("#roi_status");
+  await page.locator("#mission_practice").selectOption("nstru");
+  await expect(page.locator("#roi_steering")).toHaveText("ตามเส้น 0.80");
+  await expect(page.locator("#roi_junction")).toHaveText("ตรวจแยก 0.55");
+  // A stopped simulator can still be looking at the previous run's junction.
+  await expect(status).toHaveText(/ดูแนวเส้นจากกรอบ(ตามเส้น|ตรวจแยก)/);
+  await page.locator("#mission_start").click();
+  await expect(status).toContainText("กำลังใช้กรอบตามเส้น");
+  await expect(status).toContainText("กรอบตรวจแยก");
+  await page.keyboard.press("Space");
+  await expect(page.locator("#mission_start")).toBeEnabled();
+  await page.locator("#mission_practice").selectOption("line");
+  await expect(status).toContainText("เฉพาะกรอบตามเส้น");
+  await save("0.55");
+  await tab("mission");
+  await page.locator("#mission_practice").selectOption("full");
+  await expect(status).toContainText("สองกรอบซ้อนกัน");
+  for (const [width,height] of [[1100,770],[390,844],[740,560]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+    await expect(status).toBeInViewport({ratio:.99});
+    await expect(page.locator("#mission_stop")).toBeInViewport({ratio:.99});
+  }
 });

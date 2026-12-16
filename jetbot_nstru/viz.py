@@ -19,6 +19,7 @@ import json
 import socket
 import threading
 import time
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
 from urllib.parse import urlsplit
@@ -32,6 +33,8 @@ from .signs import Detection
 
 # BGR
 LINE_ROI_COLOR = (39, 159, 239)
+STEERING_COLOR = (136, 234, 77)
+JUNCTION_COLOR = (65, 177, 255)
 CENTROID_COLOR = (74, 75, 226)
 SIGN_BOX_COLOR = (89, 196, 151)
 TEXT_COLOR = (232, 239, 241)
@@ -53,6 +56,8 @@ class VizState(NamedTuple):
     motor_right: Optional[float] = None
     sign: Optional[Detection] = None
     fps: Optional[float] = None
+    steering_roi: Optional[Box] = None
+    junction_roi: Optional[Box] = None
 
 
 def hud_lines(state: VizState) -> List[str]:
@@ -76,6 +81,18 @@ def hud_lines(state: VizState) -> List[str]:
     return ["  ".join(row) for row in (status, control) if row]
 
 
+@lru_cache(maxsize=8)
+def _dashes(box):
+    """Cache the fixed road perimeter. One OpenCV call draws all four sides."""
+    x, y, w, h = box
+    right, bottom = x + w - 1, y + h - 1
+    horizontal = [[(i, row), (min(i+8, right), row)]
+                  for row in (y, bottom) for i in range(x, right, 18)]
+    vertical = [[(col, i), (col, min(i+8, bottom))]
+                for col in (x, right) for i in range(y, bottom, 18)]
+    return tuple(np.asarray(segment, dtype=np.int32) for segment in horizontal + vertical)
+
+
 def draw_overlay(frame: np.ndarray, state: VizState) -> np.ndarray:
     """Return a copy of a BGR frame with ROI, centroid, sign box and HUD drawn on it."""
     out = frame.copy()
@@ -84,16 +101,33 @@ def draw_overlay(frame: np.ndarray, state: VizState) -> np.ndarray:
 
     if state.line_roi is not None:
         x, y, roi_w, roi_h = state.line_roi
-        cv2.rectangle(out, (x, y), (x + roi_w - 1, y + roi_h - 1), LINE_ROI_COLOR, 2)
+        if state.steering_roi is None:
+            cv2.rectangle(out, (x, y), (x + roi_w - 1, y + roi_h - 1), LINE_ROI_COLOR, 2)
+        else:
+            # Draw dashes last so both colours survive even at identical heights.
+            sx, sy, sw, sh = state.steering_roi
+            cv2.rectangle(out, (sx, sy), (sx+sw-1, sy+sh-1), STEERING_COLOR, 2)
+            if state.junction_roi is not None:
+                cv2.polylines(out, _dashes(state.junction_roi), False, JUNCTION_COLOR, 2)
+            # Point at the selected top edge in this exact frame, independently
+            # of the slower page status refresh.
+            cv2.rectangle(out, (x, y-8), (x+15, y+8), (0, 0, 0), -1)
+            cv2.fillConvexPoly(out, np.array([(x+4, y-5), (x+11, y), (x+4, y+5)], np.int32), TEXT_COLOR)
         cv2.line(out, (center_x, y), (center_x, y + roi_h - 1), TEXT_COLOR, 1)
         if state.cx is None:
-            _label(out, "LINE LOST", (x + 4, y + 14), CENTROID_COLOR)
+            _label(out, "LINE LOST", (x + (18 if state.steering_roi else 4), y + 14), CENTROID_COLOR)
 
     if state.cx is not None:
         cy = state.cy if state.cy is not None else _default_cy(state.line_roi, height)
         cv2.line(out, (center_x, cy), (state.cx, cy), CENTROID_COLOR, 2)
         cv2.circle(out, (state.cx, cy), 5, CENTROID_COLOR, -1)
-        _label(out, "err {:+d}".format(state.cx - center_x), (state.cx + 8, cy - 8), CENTROID_COLOR)
+        error = "err {:+d}".format(state.cx - center_x)
+        label_x = state.cx + 8
+        if state.steering_roi:
+            text_w = cv2.getTextSize(error, FONT, FONT_SCALE, 1)[0][0]
+            if label_x + text_w + 2 >= width:
+                label_x = state.cx - text_w - 8
+        _label(out, error, (label_x, cy - 8), CENTROID_COLOR)
 
     if state.sign is not None:
         x, y, box_w, box_h = state.sign.box
