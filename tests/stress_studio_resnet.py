@@ -1,5 +1,6 @@
 """CPU/GPU integration with bundled weights, synthetic signs and a KEY1 stub."""
 import threading
+import time
 from unittest.mock import Mock
 
 import cv2
@@ -38,7 +39,11 @@ def test_resnet_race(tmp_path, trained_head, fps):
     app = Workshop([race, Tuning(ctx), teacher], ctx)
     teacher.features, teacher.models[1] = trained_head
     teacher.handle("/preview", dict(slot=1))
-    teacher.step(Course("full").frame(0.), ctx.clock(), 20)
+    deadline = time.monotonic()+15
+    while not teacher.scores and time.monotonic()<deadline:
+        teacher.step(Course("full").frame(0.), ctx.clock(), 20)
+        time.sleep(.01)
+    assert len(teacher.scores) == 6, teacher.state()
     teacher.handle("/deploy", dict(mode="ai"))
     app.step(line_frame(), 0., 20)
     app.handle("/mission/start", {})

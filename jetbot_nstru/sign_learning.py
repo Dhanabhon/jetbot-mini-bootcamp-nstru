@@ -65,9 +65,10 @@ class Features:
                 raise ValueError("ไฟล์ ResNet18 ไม่ตรงกับชุดติดตั้ง")
             self.device = cnn._device()
             model = cnn.resnet18(len(NAMES), weights)
-            self.encoder = torch.nn.Sequential(*list(model.children())[:-1]).eval().to(self.device)
+            encoder = torch.nn.Sequential(*list(model.children())[:-1]).eval().to(self.device)
             self.mean = torch.tensor(cnn.MEAN, device=self.device).view(3, 1, 1)
             self.std = torch.tensor(cnn.STD, device=self.device).view(3, 1, 1)
+            self.encoder = encoder
         rgb = cv2.cvtColor(cv2.resize(frame, (cnn.INPUT_SIZE, cnn.INPUT_SIZE)), cv2.COLOR_BGR2RGB)
         with torch.no_grad():
             x = torch.from_numpy(rgb).to(self.device).permute(2, 0, 1).float()/255

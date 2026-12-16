@@ -58,6 +58,7 @@ class MaintenancePanel(Panel):
 
     def state(self):
         now = self.ctx.clock()
+        health = getattr(self.ctx, "ai_health", None)
         if now >= self.refresh_at:
             self.refresh_at = now + 5
             threading.Thread(target=self._refresh, daemon=True).start()
@@ -67,7 +68,7 @@ class MaintenancePanel(Panel):
                     key=self.key is not None, battery=self.ctx.battery(),
                     free=round(shutil.disk_usage(Path.home()).free / 2**30, 1),
                     pending=self.pending, seconds=max(0, int(self.until - now + .99)) if self.pending else 0,
-                    busy=self.busy, message=self.message)
+                    busy=self.busy, message=self.message, aiHealth=health.snapshot() if health else None)
 
     def handle(self, action, data):
         if action == "/cancel":
@@ -149,10 +150,22 @@ section[data-panel=maintenance] .row2{grid-template-columns:repeat(auto-fit,minm
 #maint_answer:not([hidden]){display:flex;gap:8px}
 #maint_sound [hidden]{display:none}
 #maint_sound button{padding:8px 12px}
+#maint_ai{border-top:1px solid var(--line);padding-block:12px;font-size:15px}
+#maint_ai summary{cursor:pointer;color:var(--accent)}
+#maint_ai summary:focus-visible{outline:2px solid var(--accent)}
+#maint_ai_values{display:flex;gap:8px 18px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+#maint_ai_issue{color:var(--maint-alert)}
+#maint_ai_log{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px}
 </style>
 <h2 id="maint_name">ตรวจระบบรถ</h2>
 <p role="status" id="maint_health" data-icon="…">กำลังตรวจระบบ</p>
 <dl id="maint_status"></dl>
+<div id="maint_ai" hidden>
+<strong>ระบบ AI บน Jetson</strong>
+<p id="maint_ai_values"><span id="maint_input"></span><span id="maint_ram"></span><span id="maint_temp"></span></p>
+<p id="maint_ai_issue" role="status" hidden></p>
+<details><summary>เหตุการณ์ AI ล่าสุด</summary><div id="maint_ai_log"></div></details>
+</div>
 <div id="maint_sound">
 <p id="maint_sound_status" data-icon="?" role="status">Buzzer ยังไม่ทดสอบ</p>
 <button id="maint_beep">ทดสอบเสียง</button>
@@ -213,7 +226,27 @@ function recordSound(heard){
 $("maint_heard").onclick=()=>recordSound(true);
 $("maint_silent").onclick=()=>recordSound(false);
 let firstFrame=0;
+const aiEvents={service_start:"เปิดบริการ",prepare:"เริ่มเตรียม AI",preview_ready:"ทดสอบภาพสดผ่าน",
+  preview_failed:"ทดสอบ AI ไม่ผ่าน",training:"เริ่มฝึก",training_complete:"ฝึกสำเร็จ",
+  training_error:"ฝึกไม่สำเร็จ",training_cancelled:"หยุดฝึก",blocked:"ระงับการเปิด AI",
+  training_blocked:"ระงับการฝึก",race_ai:"เริ่มภารกิจ AI",resource_limit:"ทรัพยากรไม่พร้อม",
+  resources_ok:"ทรัพยากรกลับสู่เกณฑ์",race_error:"อ่านภาพ AI ไม่สำเร็จ"};
+function showAiHealth(h){
+  $("maint_ai").hidden=!h;
+  if(!h)return;
+  const v=h.values||{}, volts=mv=>mv==null?"อ่านไม่ได้":(mv/1000).toFixed(3)+" V";
+  $("maint_input").textContent="ไฟเข้า Jetson "+volts(v.inputMv);
+  $("maint_ram").textContent="RAM ว่าง "+(v.freeMiB==null?"อ่านไม่ได้":v.freeMiB+" MiB");
+  $("maint_temp").textContent="CPU/GPU สูงสุด "+(v.tempC==null?"อ่านไม่ได้":v.tempC+" °C");
+  const issue=[h.issue,h.logOK?"":"บันทึกเหตุการณ์ไม่ได้ ตรวจพื้นที่บนรถ"].filter(Boolean).join(" ");
+  $("maint_ai_issue").hidden=!issue;
+  $("maint_ai_issue").textContent=issue;
+  const log=h.events.slice().reverse().map(e=>e.time+"  "+(aiEvents[e.event]||e.event)+
+    (e.slot?" ช่อง "+e.slot:"")+"  "+volts(e.sensors?.inputMv)).join("\\n");
+  if($("maint_ai_log").textContent!==log)$("maint_ai_log").textContent=log;
+}
 panels.maintenance={show(s){
+  showAiHealth(s.aiHealth);
   robot=s.robot;
   $("maint_name").textContent="ตรวจระบบ "+robot;
   if(!firstFrame)firstFrame=Date.now();
@@ -234,6 +267,9 @@ panels.maintenance={show(s){
   const unknown=cells.findIndex(c=>c.dataset.state==="unknown");
   const health=$("maint_health");
   if(s.busy)mark(health,"กำลังเริ่มระบบใหม่","wait");
+  else if(s.aiHealth?.issue)mark(health,"ตรวจระบบ AI บน Jetson","bad");
+  else if(s.aiHealth&&(!s.aiHealth.logOK||s.aiHealth.values?.inputMv==null||s.aiHealth.values?.tempC==null))
+    mark(health,"ข้อมูลระบบ AI ไม่ครบ","unknown");
   else if(problem>=0)mark(health,"ควรตรวจสอบ"+names[problem],"bad");
   else if(sound.dataset.state==="bad")mark(health,"ควรตรวจสอบ Buzzer","bad");
   else if(unknown>=0)mark(health,"ยังตรวจ"+names[unknown]+"ไม่ได้","unknown");

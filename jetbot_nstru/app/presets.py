@@ -99,6 +99,13 @@ class Presets:
                     not .75 <= v["extent"] <= .99 or not 0 < v["reference"] < 30 or
                     v["pid"]["min_speed"] > v["pid"]["max_speed"]):
                 raise ValueError("ตรวจข้อมูลชุดที่บันทึก")
+            if t.runtime:
+                if t.runtime.busy():
+                    raise ValueError("รอ AI เตรียมพร้อมก่อนเรียกชุด")
+                if v["slot"] is not None:
+                    t.runtime.begin(v["slot"])
+                else:
+                    t.runtime.reset()
             ctx.pid = v["pid"]
             ctx.trim = ctx.trim._replace(**v["trim"])
             ctx.line = ctx.line._replace(**v["line"])

@@ -11,6 +11,7 @@ import numpy as np
 from .. import sign_learning as ml
 from ..signs import Detection, STUDIO_CONFIG, SignVoter, classify, detect_sign, sign_features
 from .core import Panel
+from .ai_preview import Preview
 from .signs import DATASET_DIR, Viewer, render
 from .teacher_ui import CONTROLS, SCRIPT
 
@@ -48,6 +49,7 @@ class Teacher(Panel):
         self.threshold, self.votes = 70, 4
         self.applied_threshold, self.applied_votes = .7, 4
         self.scores, self.history = [], []
+        self.runtime = None if demo else Preview(self)
         self.training = False
         self.input_preview = None
         self.input_time = float("-inf")
@@ -64,7 +66,10 @@ class Teacher(Panel):
 
     def state(self):
         with self._lock:
+            ai = self.runtime
             return dict(counts=dict(self.viewer.counts), minimum=self.minimum, demo=self.demo,
+                        aiStage=ai.stage if ai else 0, aiError=ai.error if ai else "",
+                        aiIssue=ai.issue() if ai else "",
                         inputPreview=self.input_preview, trainStatus=self.status,
                         training=self.training, progress=dict(self.progress), history=list(self.history),
                         message=self.message, scores=self.scores, classic=self.classic,
@@ -175,6 +180,16 @@ class Teacher(Panel):
             rate = data.get("rate")
             if rate not in (.1, .5, 1.5) or type(data.get("augment")) is not bool:
                 raise ValueError("ตรวจค่าฝึกอีกครั้ง")
+            if self.runtime:
+                if self.runtime.stage in (1, 2, 3):
+                    raise ValueError("รอ AI เตรียมพร้อมก่อนฝึก")
+                issue = self.runtime.issue()
+                if issue:
+                    self.runtime.event("training_blocked", slot)
+                    raise ValueError(issue)
+                self.runtime.reset()
+                self.runtime.event("training", slot)
+                self.preview = None
             self.status = "reading"
             self.stop.clear()
             self.training, self.progress, self.history = True, dict(epochs=epochs, slot=slot), []
@@ -185,6 +200,12 @@ class Teacher(Panel):
             slot = integer(data.get("slot"), 1, 3)
             if slot not in self.models:
                 raise ValueError("ยังไม่มีโมเดลในช่องนี้")
+            if self.runtime:
+                if self.runtime.stage in (1, 2, 3) or self.runtime.busy() and self.runtime.stage != 4:
+                    raise ValueError("กำลังเตรียม AI กรุณารอ")
+                if self.preview == slot and self.runtime.stage == 4:
+                    return self.state()
+                self.runtime.begin(slot)
             self.preview, self.scores = slot, []
             self.input_preview = None
             self.message = "ยกป้ายให้กล้องดู"
@@ -199,6 +220,12 @@ class Teacher(Panel):
             if mode != "classic" and (not self.scores or self.preview not in self.models or
                                       self.ctx.clock() - self.last > 1):
                 raise ValueError("ทดสอบโมเดลกับภาพสดก่อนใช้งาน")
+            if mode != "classic" and self.runtime:
+                if not self.runtime.verified(self.preview) or not 0 <= self.ctx.clock()-self.runtime.scored_at <= 1:
+                    raise ValueError("รอผล AI จากภาพสดก่อนส่งไปใช้")
+                issue = self.runtime.issue()
+                if issue:
+                    raise ValueError(issue)
             self.mode = mode
             self.active = None if mode == "classic" else self.preview
             self.applied_config = self.config
@@ -213,6 +240,9 @@ class Teacher(Panel):
 
     def _train(self, slot, epochs, rate, augment):
         def report(values):
+            issue = self.runtime.issue() if self.runtime else ""
+            if issue:
+                raise ValueError(issue)
             with self._lock:
                 self.progress.update(values)
                 if "epoch" in values:
@@ -220,6 +250,13 @@ class Teacher(Panel):
                     self.message = "กำลังฝึก"
                     self.history.append(values)
         try:
+            if self.runtime and self.runtime.busy():
+                # Drain the last preview on the training thread, outside Workshop.gate.
+                self.runtime.future.result(timeout=15)
+            if self.stop.is_set():
+                self.status = "cancelled"
+                self.message = "หยุดฝึกแล้ว เก็บโมเดลเดิมไว้"
+                return
             result = ml.fit(self.folder, self.features, epochs, rate, augment, self.stop, report)
             if result is None or self.stop.is_set():
                 self.status = "cancelled"
@@ -238,6 +275,8 @@ class Teacher(Panel):
             self.status = "error"
             self.message = "ฝึกไม่ได้ ตรวจภาพ พื้นที่ว่าง และ ResNet18 ({})".format(str(exc)[:120])
         finally:
+            if self.runtime:
+                self.runtime.event("training_"+self.status, slot)
             self.training = False
 
     def predict(self, frame, slot):
@@ -251,6 +290,17 @@ class Teacher(Panel):
         self.candidate = False
         if self.mode == "classic":
             return detect_sign(frame, self.applied_config)
+        if self.runtime and not self.runtime.verified(self.active):
+            # A restored preset may be the first use after a reboot. Never
+            # initialize the encoder on the camera thread, or arm before ready.
+            self.runtime.step(frame, self.active, self.ctx.clock())
+            return None
+        if self.runtime and self.runtime.busy():
+            return None
+        # Skip idle inference when the same preflight would block KEY1.
+        # Never discard a sign mid-run because of a transient sensor value.
+        if self.runtime and not self.race.running and self.runtime.issue():
+            return None
         feature = sign_features(frame, self.applied_config)
         self.candidate = feature is not None
         scores = self.predict(frame, self.active)
@@ -271,6 +321,10 @@ class Teacher(Panel):
         return None if reason else Detection(name, score, feature.box)
 
     def halt(self, message):
+        if self.runtime:
+            self.runtime.reset()
+            if not self.training:
+                self.preview = None
         self.last = float("-inf")
         self.scores = []
         self.input_preview = None
@@ -302,7 +356,12 @@ class Teacher(Panel):
         self._preview_input(frame, features, now)
         classic = classify(features, self.config) if features else None
         self.classic = classic.label.lower() if classic else "none"
-        if not self.training and self.preview:
+        if not self.training and self.preview and self.runtime:
+            self.runtime.step(frame, self.preview, now)
+            if self.runtime.error:
+                self.message = self.runtime.error
+                self.preview = None
+        elif not self.training and self.preview:
             try:
                 self.scores = self.predict(frame, self.preview).tolist()
             except Exception as exc:

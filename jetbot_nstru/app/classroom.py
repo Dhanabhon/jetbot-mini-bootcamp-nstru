@@ -127,6 +127,8 @@ class Classroom:
             panels["trim"].test_speed, panels["trim"].seconds = .35, 2.
         teacher = self.app.teacher
         if teacher is not None:
+            if teacher.runtime:
+                teacher.runtime.reset()
             teacher.mode, teacher.active, teacher.preview = "classic", None, None
             teacher.scores = []
             teacher.threshold, teacher.applied_threshold = 70, .7

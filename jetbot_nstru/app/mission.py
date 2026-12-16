@@ -354,6 +354,8 @@ $("mission_save").addEventListener("click", () => act("save"));
             self.vision_error = False
             self.camera_at = self.ctx.clock()
         except Exception:
+            if not self.vision_error and getattr(self.ctx, "ai_health", None):
+                self.ctx.ai_health.event("race_error")
             self.vision_error = True
             self.camera_at = None
             with self._lock:

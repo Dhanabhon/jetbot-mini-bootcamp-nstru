@@ -4,6 +4,10 @@ CONTROLS = """
 :root{--ai-loss:var(--warning);--ai-dim:rgb(3 10 20 / 78%)}
 #ai_demo[hidden]{display:none}
 #ai_models{display:grid;gap:8px}
+#ai_prepare{padding:10px 12px;border-left:3px solid var(--accent);background:var(--bg)}
+#ai_prepare[data-state=error]{color:var(--bad-text);border-color:currentColor}
+#ai_prepare progress{display:block;width:100%;height:8px;margin-top:8px;accent-color:var(--accent)}
+#ai_prepare progress[hidden]{display:none}
 .ai_page select:focus-visible,#ai_scene:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #ai_steps{display:flex;flex-wrap:wrap;gap:4px}
 #ai_steps button{background:var(--bg);color:var(--muted);flex:auto;padding:8px}
@@ -78,6 +82,8 @@ CONTROLS = """
 <div id="ai_steps" role="group" aria-label="ขั้นตอนสอน AI">
 <button>เก็บภาพ</button><button>ฝึก</button><button>ทดสอบ</button><button>ใช้กับรถ</button>
 </div>
+<div id="ai_prepare" hidden><strong id="ai_stage" role="status"></strong>
+<progress id="ai_stage_meter" max="4" value="0" aria-labelledby="ai_stage"></progress></div>
 <label id="ai_demo" hidden>ป้ายในสนามจำลอง<select id="ai_scene"></select></label>
 <p id="ai_summary"></p>
 <div id="ai_preview" hidden><img id="ai_input" alt="ภาพที่ป้อนเข้าโมเดล">
@@ -330,14 +336,37 @@ $("ai_stop").onclick=()=>cmd("stop_train");
 $("ai_threshold").onchange=e=>cmd("set",{threshold:Number(e.target.value)});
 $("ai_votes").onchange=e=>{delivery("","");cmd("set",{votes:Number(e.target.value)});};
 $("ai_correct").onclick=()=>select(0);
-let sending=false,currentApplied="";
+let sending=false,currentApplied="",choosing=false;
+function showPreparation(s){
+  const stage=s.aiStage||0, waiting=choosing||(stage>0&&stage<4);
+  const issue=s.aiIssue||s.aiError;
+  const text=issue||(choosing?"กำลังเลือกโมเดล":[
+    "", "ตรวจระบบผ่านแล้ว รอภาพจากกล้อง", "กำลังเตรียม AI ครั้งแรกอาจใช้เวลาสักครู่",
+    "กำลังตรวจผลจากภาพสด", "พร้อมทดสอบ AI ช่อง "+s.preview
+  ][stage]);
+  $("ai_prepare").hidden=!text||s.training;
+  $("ai_prepare").dataset.state=issue?"error":"ready";
+  if($("ai_stage").textContent!==text)$("ai_stage").textContent=text;
+  $("ai_stage_meter").hidden=!!issue||!waiting;
+  $("ai_stage_meter").value=choosing?0:stage;
+  $("ai_apply").disabled=sending||waiting||s.training||($("ai_mode").value!=="classic"&&
+    (!!issue||!s.scores.length));
+  for(const b of $("ai_models").children)b.disabled=waiting||s.training||!!s.aiIssue;
+  return waiting;
+}
+async function chooseModel(slot){
+  if(choosing||!current)return;
+  choosing=true;showPreparation(current);
+  try{await cmd("preview",{slot});}
+  finally{choosing=false;showPreparation(current);}
+}
 function delivery(state,text){
   $("ai_delivery").dataset.state=state;
   $("ai_delivery").textContent=text;
   $("ai_current").hidden=state==="ok";
   if(tab===3&&text&&active==="signs")$("ai_delivery").scrollIntoView({block:"nearest"});
 }
-$("ai_mode").onchange=()=>delivery("","");
+$("ai_mode").onchange=()=>{delivery("","");if(current)showPreparation(current);};
 $("ai_apply").onclick=async()=>{
   if(sending||!current)return;
   const mode=$("ai_mode").value, slot=mode==="classic"?null:current.preview;
@@ -364,6 +393,7 @@ $("ai_apply").onclick=async()=>{
     $("ai_apply").disabled=$("ai_mode").disabled=$("ai_votes").disabled=false;
     for(const b of steps)b.disabled=false;
     $("ai_apply").textContent="ใช้กับรถ";
+    if(current)showPreparation(current);
   }
 };
 function methodName(method){return method==="sign-v2"?"ตัดเฉพาะป้าย":"ภาพเต็ม (รุ่นเดิม)";}
@@ -449,7 +479,7 @@ panels.signs={show(s){
   $("ai_engine").textContent=(s.demo?"จำลองด้วยภาพย่อ เก็บชั่วคราว":"ResNet18 บนรถ")+" · กันภาพช่วงท้ายของแต่ละกลุ่มไว้ตรวจผลประมาณ 20%";
   for(const b of steps)b.disabled=sending||(s.training&&b!==steps[1]);
   for(const id of ["ai_snap","ai_burst","ai_library","ai_epochs","ai_rate","ai_slot","ai_augment","ai_scene"])$(id).disabled=s.training||busy;
-  $("ai_train").disabled=s.training||busy||Math.min(...counts)<s.minimum;
+  $("ai_train").disabled=s.training||busy||choosing||!!s.aiIssue||(s.aiStage>0&&s.aiStage<4)||Math.min(...counts)<s.minimum;
   $("ai_stop").disabled=!s.training;
   const p=s.progress;
   trainingProgress(s,Math.min(...counts)>=s.minimum);
@@ -461,10 +491,12 @@ panels.signs={show(s){
     choices=key;$("ai_models").replaceChildren();
     for(const [i,m] of Object.entries(s.models)){
       const b=document.createElement("button");b.textContent=(s.preview===Number(i)?"เลือกแล้ว ":"")+"ช่อง "+i+" · "+m.count+" ภาพ · "+methodName(m.method)+" · แม่นยำ "+Math.round(m.accuracy*100)+"% จาก "+m.validation+" ภาพ";
-      b.dataset.tip=studioTips.ai_models;b.onclick=()=>cmd("preview",{slot:Number(i)});$("ai_models").append(b);
+      b.dataset.tip=studioTips.ai_models;b.onclick=()=>chooseModel(Number(i));$("ai_models").append(b);
     }
   }
+  const waiting=showPreparation(s);
   const top=Math.max(...s.scores);
+  $("ai_read").hidden=!!(waiting||s.aiError||s.aiIssue);
   $("ai_read").textContent=!s.scores.length?"ฝึกหรือเลือกโมเดลก่อน":!s.inputPreview?.found?"ยังไม่พบกรอบป้าย":top*100<s.threshold?"ยังไม่แน่ใจ":"AI อ่านได้ "+words[names[s.scores.indexOf(top)]];
   for(const name of ["balance","extent"]){
     adjust("ai_"+name,s[name]);$("ai_"+name+"Text").textContent=(s[name]/100).toFixed(2);

@@ -513,6 +513,11 @@ def run(panel_types, title, argv=None, options=None, discovery=None):
     except Exception as exc:
         sys.exit("เปิดมอเตอร์ไม่ได้: {}".format(exc))
     ctx = Context(load_params(), robot=robot, oled=_open_oled(), battery=read_battery_voltage, beep=beep)
+    if discovery is not None:
+        from pathlib import Path
+        from .ai_health import AIHealth
+        ctx.ai_health = AIHealth(Path.home()/".jetbot-nstru")
+        ctx.ai_health.start()
     if ctx.oled is not None:
         ctx.oled.monitor(ctx.battery, BATTERY_EVERY)
     options = options or {}

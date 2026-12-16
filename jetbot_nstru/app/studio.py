@@ -15,7 +15,7 @@ from .teacher import Teacher
 from .race import KeyPresses, LinePanel, RacePanel as BaseRacePanel, TrimPanel
 
 
-VERSION = "0.5.0-beta.17"
+VERSION = "0.5.0-beta.18"
 
 
 class Tuning(PidPanel):
@@ -171,6 +171,10 @@ panels.mission.show = s => {
         if not self.running and any(status == "bad" for _, _, status in readiness(self)):
             self.message, self.level = "ตรวจความพร้อมอีกครั้งก่อนเริ่ม", "bad"
             return
+        if not self.running and self.classroom:
+            teacher = self.classroom.app.teacher
+            if getattr(teacher, "runtime", None) and teacher.mode != "classic":
+                teacher.runtime.event("race_ai", teacher.active)
         super()._toggle(now)
 
     def _clear(self):
@@ -216,6 +220,10 @@ class Workshop(App):
 
     def handle(self, path, data):
         with self.gate:
+            if (getattr(self.teacher, "runtime", None) and self.teacher.runtime.busy()
+                    and path in ("/manual/arm", "/manual/drive", "/pid/start", "/trim/run",
+                                 "/mission/start", "/maintenance/request")):
+                raise ValueError("รอ AI ประมวลผลเสร็จก่อนเริ่ม")
             if isinstance(self.teacher, Teacher) and self.teacher.training and path not in (
                     "/ping", "/halt", "/signs/stop_train"):
                 raise ValueError("รถหยุดระหว่างฝึก AI กดหยุดฝึกก่อนเปลี่ยนหน้า")

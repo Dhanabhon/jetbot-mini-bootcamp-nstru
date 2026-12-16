@@ -5,6 +5,7 @@ from collections import deque
 import cv2
 
 from ..line import through_cross
+from .ai_health import LOW_MV
 
 
 class PassedSign:
@@ -205,7 +206,12 @@ def readiness(panel):
     if panel.classroom:
         d = panel.driving
         check("รูปแบบ", "NSTRU" if d.profile == "nstru" else "วิทยากร ไม่นับคะแนน")
-        if panel.needs_ai():
+        teacher = panel.classroom.app.teacher
+        runtime = getattr(teacher, "runtime", None)
+        issue = runtime.ready_for_race() if runtime else ""
+        if issue:
+            check("AI", issue, "bad")
+        elif panel.needs_ai():
             check("AI", "ทดสอบและเลือก AI ที่หน้าสอน AI หรือเลือกซ้อมเต็มสนาม", "bad")
         elif panel._eligible():
             check("AI", "เลือกโมเดลช่อง {}".format(panel.classroom.app.teacher.active))
@@ -244,6 +250,12 @@ def readiness(panel):
     check("ตั้งล้อ", "{:.2f} / {:.2f}".format(ctx.trim.left_gain, ctx.trim.right_gain))
     check("PID", "Kp {kp}  Kd {kd}".format(**ctx.pid))
     volts = ctx.battery()
+    health = getattr(ctx, "ai_health", None)
+    if health:
+        values = health.current()
+        mv = values and values["inputMv"]
+        check("ไฟเข้า Jetson", "{:.3f} V".format(mv/1000.) if mv is not None else "อ่านไม่ได้",
+              "ok" if mv is not None and mv >= LOW_MV else "warn")
     check("แบตเตอรี่", "{:.1f} V".format(volts) if volts else "อ่านค่าไม่ได้",
           "ok" if volts and volts >= 11.1 else "warn")
     if getattr(panel, "requires_key", False):

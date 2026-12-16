@@ -73,7 +73,10 @@ test("race practice shows decisions and stops without recording a score", async 
   await expect(page.locator("#mission_turn_confirm")).toHaveValue("3");
   await page.locator("#mission_start").click();
   await expect(task).toBeDisabled();
-  await expect(page.locator("#mission_pending")).toContainText("LEFT");
+  // Practice injects LEFT at the junction. The decision is only displayed
+  // during the 0.5 s pause, shorter than the locator's retry backoff.
+  const pending = page.locator("#mission_pending");
+  await expect.poll(() => pending.textContent(), { intervals: [50], timeout: 5000 }).toContain("LEFT");
   await expect(page.locator("#mission_issue")).toBeHidden();
   await expect(page.locator("#mission_events")).toContainText("FINISH", {timeout:8000});
   await expect(page.locator("#mission_events")).toContainText("TURN_LEFT");
