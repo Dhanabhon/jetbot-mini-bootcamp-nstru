@@ -358,23 +358,38 @@ test("an expired ping cannot restore the previous tab",async ({page})=>{
 });
 
 test("a lost start reply cannot turn Space into a checkbox click", async ({page}) => {
+  await page.addInitScript(() => {
+    const send = window.fetch;
+    let lost = false;
+    window.fetch = async (path, options) => {
+      if (path === "/mission/start") {
+        lost = true;
+        const reply = await send(path, options);
+        const state = await reply.json();
+        document.body.dataset.started = String(reply.ok && state.running);
+        throw new TypeError("Start reply lost");
+      }
+      if (path === "/ping" && lost) throw new TypeError("offline");
+      const response = await send(path, options);
+      if (path === "/ping" && lost) throw new TypeError("stale response");
+      return response;
+    };
+  });
   await page.goto(demo, {waitUntil:"domcontentloaded"});
   await page.locator('nav [data-panel=mission]').click();
   const checkbox = page.locator("#mission_compensate");
-  await expect(checkbox).toBeEnabled();
+  await expect(checkbox).toBeVisible();
+  await page.locator("#mission_practice").selectOption("nstru");
+  await expect(page.locator("#mission_task")).toContainText("NSTRU");
+  await page.waitForResponse(async response =>
+    response.url() === demo+"/ping" && (await response.json()).confirmed);
   const checked = await checkbox.isChecked();
-  await expect(page.locator("#mission_start")).toBeEnabled();
-  let stops = 0;
-  await page.route("**/halt", route => { stops++; return route.continue(); });
-  await page.route("**/ping", route => route.abort());
-  await page.route("**/mission/start", async route => {
-    await route.fetch(); // server received Start but the operator never received its response
-    await route.abort();
-  });
-  await page.locator("#mission_start").click();
-  await expect(page.locator("#msg")).toContainText("ส่งไม่สำเร็จ");
+  await page.locator("#mission_start").click({timeout:5000});
+  await expect(page.locator("body")).toHaveAttribute("data-started", "true");
+  await expect(page.locator("#msg")).toContainText("Start reply lost");
+  const halt = page.waitForResponse("**/halt", {timeout:3000});
   await checkbox.press("Space");
-  await expect.poll(() => stops).toBe(1);
+  expect((await (await halt).json()).state.running).toBe(false);
   await expect(checkbox).toBeChecked({checked});
   await expect(page.locator("#mission_stop")).toBeDisabled();
 });
