@@ -183,6 +183,12 @@ def readiness(panel):
     def check(name, value, level="ok"):
         checks.append((name, value, level))
 
+    lighting = getattr(ctx, "lighting", None)
+    if lighting:
+        teacher = panel.classroom.app.teacher if panel.classroom else None
+        warning = lighting.warning(teacher.models.get(teacher.active) if teacher else None)
+        if warning:
+            check("แสง", warning, "warn")
     if panel.camera_at is None or ctx.clock()-panel.camera_at > 1:
         check("กล้อง", "รอภาพสด", "bad")
     else:

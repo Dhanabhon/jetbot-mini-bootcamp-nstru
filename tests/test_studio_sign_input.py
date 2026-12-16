@@ -77,6 +77,7 @@ def test_matrix_progress_and_apply_ack(tmp_path):
     m = ml.load(panel.path(1), True)
     cm = np.array(m["matrix"])
     assert m["method"] == ml.CROP and cm.shape == (6, 6)
+    assert 0 < m["light"] <= 255
     assert cm.sum() == m["validation"] and cm.trace()/cm.sum() == m["accuracy"]
     assert m["matrix"] == state["models"]["1"]["matrix"]
     app.step(frame('left'), 0., 20)

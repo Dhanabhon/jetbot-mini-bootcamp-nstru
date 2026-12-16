@@ -174,6 +174,16 @@ fn show_panel(
             tauri::async_runtime::spawn(async move {
                 if let Some(window) = h.get_webview_window(label) {
                     match action.as_str() {
+                        "/_timeout" => {
+                            let _ = window.close();
+                            if let Some(main) = h.get_webview_window("main") {
+                                let _ = main
+                                    .eval("window.dispatchEvent(new Event('studio-link-timeout'))");
+                                let _ = main.unminimize();
+                                let _ = main.show();
+                                let _ = main.set_focus();
+                            }
+                        }
                         "/_close" => {
                             let _ = window.close();
                         }

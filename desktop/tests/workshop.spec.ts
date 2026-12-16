@@ -335,7 +335,7 @@ test("pinned race controls, readiness, message and colors",async ({page})=>{
 });
 
 test("live viewer uses readable Thai status",async ({page})=>{
-  await page.route("**/live/state",route=>route.fulfill({json:{active:"แข่ง",connected:true,mission:{
+  await page.route("**/live/state",route=>route.fulfill({json:{deviceId:"demo-local",active:"แข่ง",connected:true,mission:{
     mode:"FOLLOW",running:true,elapsed:1,events:["FOLLOW"],bonus:{signs:0,stops:0,parked:false}}}}));
   await page.goto(demo+"/live",{waitUntil:"domcontentloaded"});
   await expect(page.locator("#c_mode")).toContainText("ตามเส้น");
@@ -472,4 +472,79 @@ test("apply waits for acknowledgement, a failed send is never shown as success",
   await apply.click();
   await expect(feedback).toHaveAttribute("data-state","ok");
   await expect(feedback).toContainText("CLASSIC");
+});
+
+test("camera guide waits for stable light, saves and resets", async ({ page }) => {
+  await page.goto(demo, {waitUntil:"domcontentloaded"});
+  await page.getByRole("tab", {name:"ปรับกล้อง"}).click();
+  await expect(page.locator("#cam_lockrow")).toBeHidden();
+  const slider = page.locator("#cam_ev");
+  await expect(slider).toBeVisible();
+  await slider.press("Home");
+  await expect(page.locator("#cam_title")).toContainText("มืด");
+  await expect(page.locator("#cam_save")).toBeDisabled();
+  await slider.press("End");
+  await expect(page.locator("#cam_title")).toContainText("สว่าง");
+  await page.locator("#cam_auto").click();
+  await expect(page.locator("#cam_title")).toHaveText("กำลังปรับแสง");
+  await expect(page.locator("#cam_save")).toBeDisabled();
+  await expect(page.locator("#cam_title")).toHaveText("แสงเหมาะแล้ว");
+  await expect(page.locator("#cam_arrow")).toContainText("เห็นชัด");
+  await expect(page.locator("#cam_red")).toContainText("ยังไม่ได้ตรวจ");
+  await page.locator("#cam_save").click();
+  await expect(page.locator("#cam_note")).toContainText("บันทึกค่ากล้องแล้ว");
+  await page.locator("#cam_reset").click();
+  await expect(slider).toHaveValue("0");
+});
+
+test("disconnect cancels held controls and awaits a confirmed round trip", async ({ page }) => {
+  await page.goto(demo, {waitUntil:"domcontentloaded"});
+  await page.locator("nav [data-panel=manual]").click();
+  await expect(page.locator("#pad")).toBeVisible();
+  await page.waitForResponse(async r=>r.url()===demo+"/ping" && (await r.json()).confirmed);
+  await page.keyboard.down("w");
+  await expect(page.locator("#pad .held")).toHaveCount(1);
+  await page.route("**/ping", r => r.abort());
+  const dialog = page.locator("#linkDialog");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#pad .held")).toHaveCount(0);
+  await page.unroute("**/ping");
+  await expect(dialog).toBeHidden();
+  await page.keyboard.down("w");
+  await expect(page.locator("#pad .held")).toHaveCount(0);
+  await page.keyboard.up("w");
+  await expect(page.locator("main img").first()).toHaveAttribute("src", /stream\?t=/);
+});
+
+for (const desktop of [true, false]) {
+  test("timeout ends retries and waits for manual reconnection " + (desktop ? "app" : "web"), async ({page}) => {
+    await page.addInitScript(isApp => {
+      const now = performance.now.bind(performance);
+      performance.now = () => now() + Number(document.body?.dataset.delay || 0);
+      if (isApp) Object.assign(window, {studioReturnHome: () => document.body.dataset.home="yes"});
+    },desktop);
+    let retries=0;
+    await page.route("**/ping", r=>{retries++;return r.abort();});
+    await page.goto(demo, {waitUntil:"domcontentloaded"});
+    await page.evaluate(()=>document.body.dataset.delay="24000");
+    await expect(page.locator("#linkDialog")).toBeVisible();
+    await page.evaluate(()=>document.body.dataset.delay="31000");
+    if (desktop) await expect(page.locator("body")).toHaveAttribute("data-home","yes");
+    else await expect(page.locator("#linkHome")).toHaveText("เชื่อมต่อใหม่");
+    const count=retries;
+    await page.waitForTimeout(700);
+    expect(retries).toBe(count);
+  });
+}
+
+test("viewer pins the robot, shows both battery values and recovers", async ({page}) => {
+  await page.goto(demo+"/live#id=demo-local", {waitUntil:"domcontentloaded"});
+  await expect(page.locator("#oled_battery")).toContainText("12.10V");
+  await expect(page.locator("#oled_battery")).toContainText("76%");
+  await page.route("**/live/state",r=>r.fulfill({json:{deviceId:"other"}}));
+  await expect(page.locator("#linkDialog")).toBeVisible();
+  await page.unroute("**/live/state");
+  await expect(page.locator("#linkDialog")).toBeHidden();
 });

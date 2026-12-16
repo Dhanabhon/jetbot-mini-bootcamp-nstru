@@ -1,18 +1,11 @@
 """Module 1 panel: check the robot before anything else (battery, camera, buzzer, OLED, a short drive)."""
+from ..battery import battery_percent
 from ..viz import VizState, draw_overlay
 from .core import Panel, TimedDrive
 
-EMPTY_V = 10.5  # 3S Li-ion, 3.5 V per cell
-FULL_V = 12.6
 TEST_DRIVE = (0.3, 0.3)  # slow, both wheels forward, like the notebook's first trial
 TEST_SECONDS = 1.0
 MAX_OLED_TEXT = 40
-
-
-def battery_percent(voltage):
-    """Straight line from EMPTY_V = 0 % to FULL_V = 100 %, clamped to 0..100."""
-    percent = (voltage - EMPTY_V) / (FULL_V - EMPTY_V) * 100
-    return max(0.0, min(100.0, percent))
 
 
 class CheckPanel(Panel):

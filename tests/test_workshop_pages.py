@@ -109,6 +109,7 @@ def test_post_rejects_bad_json_and_preserves_body_abort():
         pytest.skip("Node is required to exercise the browser script")
     post = PAGE_SCRIPT[PAGE_SCRIPT.index("async function post("):PAGE_SCRIPT.index("function show(")]
     subprocess.run(["node", "-e", post + """
+const linkLoss = {ended:false}, offline = false;
 const assert = require("assert").strict;
 (async () => {
   let status = 503, error = new SyntaxError("invalid JSON");

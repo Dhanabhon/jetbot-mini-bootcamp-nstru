@@ -11,6 +11,8 @@ import json
 import socket
 
 from .page import replace_required
+from ..battery import battery_labels
+from . import reconnect
 
 LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -54,6 +56,7 @@ LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
   .oled { grid-area:oled; }
   .bezel { background:var(--oled); border-radius:14px; padding:14px 18px; font-family:var(--mono); color:var(--oled-ink);
            box-shadow:inset 0 0 0 3px #22333a, 0 8px 18px -10px rgba(13,22,24,.6); }
+  #oled_battery { float:right;text-align:right;white-space:pre-line;font-size:16px;line-height:1.5;margin-left:8px }
   .bezel .tag, .bezel .clock { color:var(--oled-dim); font-size:14px; letter-spacing:.06em; }
   .bezel strong { display:block; margin:6px 0; font-size:clamp(28px,3vw,46px); font-weight:700; line-height:1.1;
                   overflow-wrap:anywhere; text-shadow:0 0 12px rgba(155,230,242,.35); }
@@ -88,7 +91,7 @@ LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
   <section class="card oled" aria-labelledby="oled_h">
     <h2 id="oled_h">จอ OLED บนหุ่นยนต์</h2>
     <div class="bezel" role="img" aria-live="polite" aria-label="ข้อความบนจอ OLED">
-      <div class="tag">JETBOT MINI</div><strong id="oled">—</strong><div class="clock" id="oled_t">t = 0.0 s</div>
+      <span id="oled_battery"></span><div class="tag">JETBOT MINI</div><strong id="oled">—</strong><div class="clock" id="oled_t">t = 0.0 s</div>
     </div>
     <ol class="events" id="events" aria-label="เหตุการณ์ล่าสุดของ FSM"></ol>
   </section>
@@ -140,6 +143,7 @@ function flash(id, on) { $(id).classList.toggle("hit", on); $(id.replace("l_", "
 
 function render(s) {
   $("tab").textContent = "แท็บที่เปิด: " + s.active;
+  $("oled_battery").textContent=(s.batteryLabels||["--.--V","--%"]).join("\\n");
   $("oled").textContent = localized(s.oled || "") || "—";
   $("c_batt").textContent = s.battery == null ? "แบต —" : "แบต " + s.battery.toFixed(2) + " V";
   const keyRun = !s.connected && s.mission && s.mission.running;  // only a KEY1 run drives with no control page
@@ -182,17 +186,28 @@ function tick() {  // the timer runs smoothly between polls
   requestAnimationFrame(tick);
 }
 
+let lastLive = performance.now();
+let liveId = new URLSearchParams(location.hash.slice(1)).get("id") || START_DEVICE;
 async function poll() {
+  if(linkLoss.expired(lastLive))return;
+  const request=new AbortController();
+  const timeout=setTimeout(()=>request.abort(),900);
   try {
-    const res = await fetch("/live/state", {cache: "no-store"});
+    const res = await fetch("/live/state", {cache: "no-store", signal:request.signal});
     if (!res.ok) throw new Error(res.status);
-    render(await res.json());
+    const data=await res.json();
+    if(linkLoss.expired(lastLive))return;
+    if(request.signal.aborted || (liveId && data.deviceId!==liveId))throw Error("vehicle");
+    if(data.deviceId)liveId=data.deviceId;
+    render(data);
+    lastLive=performance.now();
+    linkLoss.close();
     if (offline) { offline = false; $("cam").src = "/stream?t=" + Date.now(); }  // reopen: the old stream ended
   } catch (e) {
-    offline = true;
+    if(performance.now()-lastLive>=1500){offline=true;linkLoss.open(lastLive);}
     running = false;
     $("status").textContent = "ขาดการเชื่อมต่อกับหุ่นยนต์ ตรวจ Wi-Fi หรือรันโปรแกรมใหม่";
-  }
+  } finally {clearTimeout(timeout);}
   document.body.classList.toggle("offline", offline);
   setTimeout(poll, 250);
 }
@@ -203,14 +218,16 @@ requestAnimationFrame(tick);
 """
 
 
-def build_live_page(title, robot_name):
+def build_live_page(title, robot_name, device_id=None):
     """The /live page as bytes, with the program title and robot name filled in."""
-    return replace_required(LIVE_PAGE, ("TITLE", html.escape(title)), ("ROBOT", html.escape(robot_name))).encode("utf-8")
+    return replace_required(LIVE_PAGE, ("TITLE", html.escape(title)), ("ROBOT", html.escape(robot_name)),
+                            ("START_DEVICE", json.dumps(device_id).replace("<", "\\u003c")),
+                            ("<script>", reconnect.MODAL + "<script>" + reconnect.SCRIPT)).encode("utf-8")
 
 
 def live_routes(app, title, robot_name=None):
     """on_get hook for MjpegServer: /live is the page, /live/state the read-only JSON it polls."""
-    page = build_live_page(title, robot_name or socket.gethostname())
+    page = build_live_page(title, robot_name or socket.gethostname(), getattr(app, "device_id", None))
 
     if getattr(app, "studio", False):
         text = replace_required(page.decode(), ("≤ 90 วิ / รอบ", "ไม่จำกัดเวลารอบ"))
@@ -227,7 +244,11 @@ def live_routes(app, title, robot_name=None):
         if path == "/live":
             return "text/html; charset=utf-8", page
         if path == "/live/state":
-            return "application/json", json.dumps(app.live()).encode("utf-8")
+            state = app.live()
+            state["batteryLabels"] = battery_labels(state.get("battery"))
+            if getattr(app, "device_id", None):
+                state["deviceId"] = app.device_id
+            return "application/json", json.dumps(state).encode("utf-8")
         return None
 
     return on_get

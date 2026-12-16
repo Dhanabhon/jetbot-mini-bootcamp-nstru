@@ -152,3 +152,16 @@ test("legacy scores keep tie breaks, DNF sign order and CSV columns", async ({
     "team,round,oled,wrong,lost,hit,park,dnf,signs,net",
   );
 });
+
+test("link timeout returns to initial connection without losing team", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("ตรวจการเชื่อมต่อ", {exact:true}).click();
+  await page.getByText("ตั้งค่ารถคันนี้").click();
+  await page.getByText("จำรถและบันทึก").click();
+  const saved = await page.evaluate(()=>localStorage.getItem("studio.team"));
+  expect(saved).toBeTruthy();
+  await page.evaluate(()=>window.dispatchEvent(new Event("studio-link-timeout")));
+  await expect(page.getByText("เปิดหน้าควบคุม")).toBeHidden();
+  await expect(page.getByRole("status")).toContainText("ขาดการเชื่อมต่อ");
+  expect(await page.evaluate(()=>localStorage.getItem("studio.team"))).toBe(saved);
+});

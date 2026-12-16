@@ -100,6 +100,20 @@ function Studio() {
   const [busy, setBusy] = useState(false);
   const [message, say] = useState("");
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    function disconnected() {
+      setRobot(undefined);
+      setNames([]);
+      select("");
+      setForget(false);
+      setScore(false);
+      openInstructor(false);
+      setFailed(true);
+      say("ขาดการเชื่อมต่อกับรถ ตรวจ Wi-Fi แล้วเชื่อมต่ออีกครั้ง");
+    }
+    window.addEventListener("studio-link-timeout", disconnected);
+    return () => window.removeEventListener("studio-link-timeout", disconnected);
+  }, []);
   async function perform(
     task: () => Promise<void>,
     label = "กำลังเตรียมการเชื่อมต่อ",

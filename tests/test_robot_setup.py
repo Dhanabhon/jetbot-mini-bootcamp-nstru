@@ -123,14 +123,14 @@ def test_jupyter_dropin_puts_the_folder_on_the_command_line():
 
 
 def test_oled_lines_say_what_is_missing():
-    assert status_display.status_lines("JETBOT-07", "pw", "10.42.0.1", True, 11.84) == [
-        "JETBOT-07", "PW pw", "10.42.0.1:8888", "BAT 11.8V"]
-    assert status_display.status_lines("", "", "", False, 0.0)[0] == "NO WIFI DONGLE"
-    assert status_display.status_lines("", "", "", True, 0.0) == ["NO HOTSPOT", "PW -", "NO IP", "BAT ?"]
+    assert status_display.status_lines("JETBOT-07", "pw", "10.42.0.1", True) == [
+        "JETBOT-07", "PW pw", "10.42.0.1:8888"]
+    assert status_display.status_lines("", "", "", False)[0] == "NO WIFI DONGLE"
+    assert status_display.status_lines("", "", "", True) == ["NO HOTSPOT", "PW -", "NO IP"]
 
 
 def test_oled_rows_fit_the_128_pixel_screen():
-    rows = status_display.status_lines("JETBOT-07", "x" * 16, "192.168.100.200", True, 12.6)
+    rows = status_display.status_lines("JETBOT-07", "x" * 16, "192.168.100.200", True)
     assert all(len(row) <= 21 for row in rows)  # default PIL font is 6 px wide
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Lock
 
 from jetbot_nstru.app.race import KeyPresses
-from jetbot_nstru.hardware import Key1, Oled, beep, open_robot
+from jetbot_nstru.hardware import Key1, Oled, beep, open_robot, read_battery_voltage
 from jetbot_nstru.viz import MjpegServer
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>ตั้งรถใหม่</title>
@@ -90,6 +90,7 @@ def main(mode, device, number):
     password = sys.stdin.read()
     open_robot().stop()
     oled, key, presses = Oled(), Key1(), KeyPresses()
+    oled.monitor(read_battery_voltage)
     setup = Setup(device, number)
     page = PAGE.replace("DEVICE", device).replace("NUMBER", str(number)).replace(
         "CONFIRM", "true" if number else "false").encode()

@@ -1,3 +1,4 @@
+window.studioReturnHome = () => location.assign("/_timeout");
 window.addEventListener("DOMContentLoaded", () => {
   const bar = document.createElement("div");
   bar.style.cssText =

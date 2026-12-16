@@ -12,7 +12,7 @@ import numpy as np
 
 from jetbot_nstru.app.page import replace_required
 from jetbot_nstru.app.core import CameraRate, Context
-from jetbot_nstru.app.studio import Workshop, ManualPanel, Tuning, studio_page
+from jetbot_nstru.app.studio import Workshop, ManualPanel, CameraPanel, Tuning, studio_page
 from jetbot_nstru.app.live import live_routes
 from jetbot_nstru.app.race import RacePanel, TrimPanel, LinePanel
 from jetbot_nstru.app.teacher import Teacher
@@ -180,9 +180,10 @@ def serve(directory, launch=False, port=18080, camera_ms=50, processing_ms=0):
     title = "ทดลอง สนามจำลอง (บันทึกชั่วคราว)"
     ctx = Context({}, save=lambda **data: ctx.params.update(data), battery=lambda: 12.1)
     teacher = Teacher(ctx, directory, demo=True)
-    panels = [ManualPanel(ctx), TrimPanel(ctx), LinePanel(ctx), Tuning(ctx), teacher,
+    panels = [ManualPanel(ctx), TrimPanel(ctx), CameraPanel(ctx), LinePanel(ctx), Tuning(ctx), teacher,
               DemoRace(ctx, key=False, log_path=os.path.join(directory, "demo.csv"))]
     app = Workshop(panels, ctx)
+    app.device_id = "demo-local"
     live = live_routes(app, title, "DEMO")
     discovery = Discovery(dict(apiVersion=1, deviceId="demo-local", ssid="JETBOT-DEMO"))
     track = Track()
@@ -216,6 +217,9 @@ def serve(directory, launch=False, port=18080, camera_ms=50, processing_ms=0):
                 else:
                     drive.advance(track, now)
                     frame = track.frame()
+                    if app.active == "camera":
+                        draw_sign(frame, "left", now)
+                        cv2.rectangle(frame, (206, 160), (241, 195), (22, 156, 48), -1)
                     if app.active == "signs":
                         draw_sign(frame, teacher.scene, now)
                     world = track

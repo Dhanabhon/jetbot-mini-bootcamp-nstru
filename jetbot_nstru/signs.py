@@ -123,11 +123,16 @@ def sign_features(frame: np.ndarray, cfg: SignConfig = SignConfig()) -> Optional
     for colour, mask in (("blue", blue), ("red", red)):
         contour = largest_contour(mask, cfg.min_area)
         if contour is not None and _plausible(contour, cfg):
-            candidates.append((cv2.contourArea(contour), colour, contour))
+            # A brightened shirt or backdrop may fill a corner of the search area.
+            # Prefer an intact card over a corner cut off on both axes. A lone
+            # cropped sign is still usable when approaching it at close range.
+            x, y, w, h = cv2.boundingRect(contour)
+            corner = (x == 0 or x+w == search.shape[1]) and (y == 0 or y+h == search.shape[0])
+            candidates.append((not (studio and corner), cv2.contourArea(contour), colour, contour))
     if not candidates:
         return None
 
-    _, colour, contour = max(candidates, key=lambda item: item[0])
+    _, _, colour, contour = max(candidates, key=lambda item: item[:2])
     x, y, w, h = cv2.boundingRect(contour)
     extent = cv2.contourArea(contour) / float(w * h)
     if studio:

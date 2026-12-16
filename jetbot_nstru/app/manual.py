@@ -33,7 +33,7 @@ let press = null;
 const keys={KeyW:"w",KeyA:"a",KeyS:"s",KeyD:"d",ArrowUp:"w",ArrowLeft:"a",ArrowDown:"s",ArrowRight:"d"};
 const speed=$("manual_speed");
 speed.oninput=()=>{$("manual_v").textContent=speed.value+"%";};
-panels.manual={show:()=>{}};
+panels.manual={show:()=>{},offline:stop};
 function stop(){
   const p=press;
   press=null;
@@ -43,7 +43,7 @@ function stop(){
   if(p.ticket)post("/manual/stop",{ticket:p.ticket}).catch(()=>{});
 }
 async function hold(key,source){
-  if(active!=="manual" || press || document.hidden)return;
+  if(offline || active!=="manual" || press || document.hidden)return;
   const p={el:document.querySelector('#pad [data-key="'+key+'"]'),source,seq:0};
   press=p;
   p.el.classList.add("held");

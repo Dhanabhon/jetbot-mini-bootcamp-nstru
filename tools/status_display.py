@@ -16,16 +16,14 @@ REFRESH_S = 2
 BOOT_MARKER = "/dev/shm/nstru_booted"  # tmpfs: gone after a reboot, so a service restart stays quiet
 
 
-def status_lines(ssid: str, password: str, ip: str, has_dongle: bool, battery: float) -> list:
-    """The four 8-pixel rows of the 128x32 OLED."""
-    battery_line = "BAT %.1fV" % battery if battery else "BAT ?"
+def status_lines(ssid: str, password: str, ip: str, has_dongle: bool) -> list:
+    """Left column only. Oled.monitor owns the battery column."""
     if not has_dongle:
-        return ["NO WIFI DONGLE", "plug it in and", "reboot", battery_line]
+        return ["NO WIFI DONGLE", "plug it in and", "reboot"]
     return [
         ssid or "NO HOTSPOT",
         "PW " + password if password else "PW -",
         ("%s:8888" % ip) if ip else "NO IP",
-        battery_line,
     ]
 
 
@@ -61,23 +59,15 @@ def boot_beeps() -> None:
     open(BOOT_MARKER, "w").close()
 
 
-def battery_volts() -> float:
-    from jetbot_nstru.hardware import read_battery_voltage
-
-    try:
-        return read_battery_voltage()
-    except (ImportError, OSError):
-        return 0.0
-
-
 def main() -> None:
-    from jetbot_nstru.hardware import Oled
+    from jetbot_nstru.hardware import Oled, read_battery_voltage
 
     try:
         boot_beeps()
     except (ImportError, OSError) as exc:
         print("buzzer: %s" % exc, flush=True)
     oled = Oled()
+    oled.monitor(read_battery_voltage)
     while True:
         ssid = setup.iw_ssid(command_output(["iw", "dev", "wlan0", "info"]))
         lines = status_lines(
@@ -85,7 +75,6 @@ def main() -> None:
             current_password(ssid),
             setup.parse_ipv4(command_output(["ip", "-4", "-o", "addr", "show", "wlan0"])),
             os.path.exists("/sys/class/net/wlan0"),
-            battery_volts(),
         )
         oled.show("\n".join(lines), big=False)
         time.sleep(REFRESH_S)

@@ -11,6 +11,8 @@ import threading
 
 import cv2
 
+from .battery import battery_labels, FULL_V
+
 log = logging.getLogger(__name__)
 
 # VERIFY ON ROBOT: Yahboom's expansion board MCU, read by its battery display.
@@ -18,7 +20,7 @@ BATTERY_I2C_BUS = 1
 BATTERY_I2C_ADDRESS = 0x1B
 BATTERY_REGISTER = 0x00
 BATTERY_SCALE = 13.3 / 1023.0  # raw 10-bit reading to volts
-FULL_BATTERY_VOLTAGE = 12.6  # 3S Li-ion, from the syllabus
+FULL_BATTERY_VOLTAGE = FULL_V  # 3S Li-ion, from the syllabus
 
 
 def open_robot():
@@ -89,33 +91,86 @@ class Oled:
 
     def __init__(self, i2c_bus: int = 0, height: int = 32):
         import Adafruit_SSD1306
-        from PIL import Image, ImageDraw, ImageFont
+        from PIL import Image, ImageFont
 
         model = Adafruit_SSD1306.SSD1306_128_32 if height == 32 else Adafruit_SSD1306.SSD1306_128_64
         self._display = model(rst=None, i2c_bus=i2c_bus, gpio=1)  # gpio=1 skips the reset pin
         self._display.begin()
         self._image = Image.new("1", (self._display.width, self._display.height))
-        self._draw = ImageDraw.Draw(self._image)
+        self._lock = threading.Lock()
         self._small = ImageFont.load_default()
         try:
             self._big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22)
         except IOError:
             self._big = self._small
+        self._labels = None
+        self._text, self._large = "", False
         self.clear()
 
+    def monitor(self, read, interval=2.):
+        """Refresh even a static pairing code or final time. Never poll I2C in the drive loop."""
+        self.update_battery(None)
+        stop = threading.Event()
+
+        def refresh():
+            while not stop.is_set():
+                try:
+                    volts = read()
+                except Exception:
+                    volts = None
+                try:
+                    self.update_battery(volts)
+                except OSError as exc:
+                    log.warning("OLED refresh failed: %s", exc)
+                stop.wait(interval)
+
+        threading.Thread(target=refresh, daemon=True).start()
+        return stop
+
+    def update_battery(self, volts):
+        labels = battery_labels(volts)
+        with self._lock:
+            if labels != self._labels:
+                self._paint(labels)
+                self._labels = labels
+
     def clear(self) -> None:
-        self._draw.rectangle((0, 0, self._display.width, self._display.height), fill=0)
-        self._display.image(self._image)
-        self._display.display()
+        self.show("", False)
 
     def show(self, text: str, big: bool = True) -> None:
-        """Show one big word (a sign name) or up to 4 small lines separated by newlines."""
-        self._draw.rectangle((0, 0, self._display.width, self._display.height), fill=0)
-        if big:
-            self._draw.text((0, 4), text, font=self._big, fill=255)
+        with self._lock:
+            self._text, self._large = text, big and "\n" not in text
+            self._paint(self._labels)
+
+    def _paint(self, labels):
+        """Reserve the right column before fitting text, including long KEY1 prompts."""
+        from PIL import Image, ImageDraw
+        width, height = self._image.size
+        self._image.paste(0, (0, 0, width, height))
+
+        def put(value, font, x, y, w, h, right=False):
+            if not value:
+                return
+            # Old Pillow on JetPack lacks textbbox. Trim the ink including font offsets.
+            mask = font.getmask(value, mode="1")
+            if not mask.getbbox():
+                return
+            glyph = Image.frombytes("L", mask.size, bytes(mask)).crop(mask.getbbox())
+            gw, gh = glyph.size
+            gw, gh = min(gw, w), min(gh, h)
+            glyph = glyph.resize((gw, gh), Image.NEAREST)
+            self._image.paste(glyph, (x + (w - gw if right else 0), y + (h - gh)//2))
+
+        edge = width - 40 if labels else width + 2
+        if self._large:
+            put(self._text, self._big, 0, 0, edge - 2, height)
         else:
-            for row, line in enumerate(text.split("\n")[:4]):
-                self._draw.text((0, row * 8), line, font=self._small, fill=255)
+            for i, line in enumerate(self._text.split("\n")[:4]):
+                put(line, self._small, 0, i*8, edge - 2, 8)
+        if labels:
+            ImageDraw.Draw(self._image).line((edge, 2, edge, height-3), fill=255)
+        for i, label in enumerate(labels or ()):
+            put(label, self._small, edge+2, height//2 - 12 + i*12, 38, 12, True)
         self._display.image(self._image)
         self._display.display()
 

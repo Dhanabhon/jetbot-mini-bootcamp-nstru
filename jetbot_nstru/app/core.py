@@ -22,6 +22,7 @@ from ..params import PARAMS_PATH, load_params, save_params
 from ..pid import MotorTrim
 from ..viz import MjpegServer
 from .live import live_routes
+from . import reconnect
 from .page import replace_required
 
 HEARTBEAT_TIMEOUT = 1.5  # s without a confirmed round trip before page-controlled motors stop
@@ -318,11 +319,16 @@ function feedback(node, text, bad=false) {
 function say(text, cls) { const m = $("msg"); m.textContent = text; m.className = cls || ""; }
 let moving = false, revision = 0, startPending = null;
 async function post(path, body, signal) {
+  if(linkLoss.ended || (offline && !["/ping","/halt","/manual/stop"].includes(path)))
+    throw new Error("รอเชื่อมต่อรถอีกครั้ง");
+  const epoch = linkLoss.epoch;
   const res = await fetch(path, {signal, method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
   const data = await res.json().catch(error => {
     if (res.ok || signal?.aborted || !(error instanceof SyntaxError)) throw error;
     return null;
   });
+  if (linkLoss.ended || (path !== "/ping" && (epoch !== linkLoss.epoch || (offline && path !== "/halt"))))
+    throw new Error("ขาดการเชื่อมต่อ");
   if (!res.ok) throw new Error(data?.error || res.status);
   return data;
 }
@@ -396,8 +402,13 @@ window.addEventListener("blur", () => { stoppedBySpace = false; });
 // One request at a time. Even after a timeout the next tick is within 1.1 s.
 let pendingPing = null, lastPing = performance.now(), ack = null;
 """ + PAGE_HIDE + """function ping() {
+  if (linkLoss.expired(lastPing)) return;
   if (!offline && performance.now() - lastPing >= 1500) {
     offline = true;
+    startPending=null;
+    panels.manual?.offline?.();
+    panels.camera?.offline?.();
+    linkLoss.open(lastPing);
     $("connection").hidden = false;
     panels.maintenance?.offline();
   }
@@ -410,16 +421,17 @@ let pendingPing = null, lastPing = performance.now(), ack = null;
   }, 800);
   let retry = false;
   post("/ping", {_ack: ack}, request.signal).then(r => {
-    if (request.signal.aborted) return;
+    if (request.signal.aborted || linkLoss.expired(lastPing)) return;
     if (!r.state || !r.active) return;
     retry = !r.confirmed && !!r.challenge && ack !== r.challenge;
     ack = r.challenge;
-    if (retry) return;
+    if (!r.confirmed) return;
     lastPing = performance.now();
     if (offline) {
       offline = false;
+      linkLoss.close();
       $("connection").hidden = true;
-      document.querySelector("main img").src = "/stream";
+      document.querySelector("main img").src = "/stream?t="+Date.now();
     }
     if (before === revision) {
       if (startPending?.failed || r.state.running || r.state.armed) startPending = null;
@@ -455,7 +467,7 @@ def build_page(title, panels):
         title=title, tabs=tabs, sections=sections)
     script = replace_required(PAGE_SCRIPT, ('"FIRST"', '"{}"'.format(panels[0].name)))
     script += "".join("{{\n{}\n}}\n".format(p.script) for p in panels) + "ping();\n"
-    return (replace_required(PAGE_HEAD, ("TITLE", title)) + body + "<script>" + script + "</script>\n").encode("utf-8")
+    return (replace_required(PAGE_HEAD, ("TITLE", title)) + body + reconnect.MODAL + "<script>" + reconnect.SCRIPT + script + "</script>\n").encode("utf-8")
 
 
 def _exit_on_signal(signum, frame):
@@ -501,6 +513,8 @@ def run(panel_types, title, argv=None, options=None, discovery=None):
     except Exception as exc:
         sys.exit("เปิดมอเตอร์ไม่ได้: {}".format(exc))
     ctx = Context(load_params(), robot=robot, oled=_open_oled(), battery=read_battery_voltage, beep=beep)
+    if ctx.oled is not None:
+        ctx.oled.monitor(ctx.battery, BATTERY_EVERY)
     options = options or {}
     panels = [cls(ctx, **options.get(cls.name, {})) for cls in panel_types]
     if discovery is None:
@@ -511,6 +525,7 @@ def run(panel_types, title, argv=None, options=None, discovery=None):
         from .studio import Workshop, Controller, studio_page
         from .motor_guard import MotorGuard
         app = Workshop(panels, ctx)
+        app.device_id = discovery.info["deviceId"]
         controller = Controller(app, discovery)
         handle, step = controller.post, controller.step
         guard = MotorGuard(robot)
@@ -530,7 +545,12 @@ def run(panel_types, title, argv=None, options=None, discovery=None):
     except OSError as exc:
         sys.exit("เปิด port {} ไม่ได้ ({}) ปิด kernel ของ notebook ทุกตัว หรือใช้ --port 8081".format(args.port, exc))
     try:
-        camera = CsiCamera(width=320, height=240, lock_exposure=True)
+        if discovery is not None and "camera" in app.panels:
+            from ..studio_camera import open_studio_camera
+            camera = open_studio_camera()
+            app.panels["camera"].attach(camera)
+        else:
+            camera = CsiCamera(width=320, height=240, lock_exposure=True)
     except RuntimeError as exc:
         server.stop()
         sys.exit("{}\n{}".format(exc, CAMERA_HINT))

@@ -288,7 +288,10 @@ class Teacher(Panel):
             image = cv2.resize(image, (224, 224))
         ok, jpg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 78])
         self.input_time = now
-        self.input_preview = dict(method=method, src=base64.b64encode(jpg).decode("ascii") if ok else "",
+        from .camera import photo_warning
+        lighting = getattr(self.ctx, "lighting", None)
+        self.input_preview = dict(quality=photo_warning(frame, feature), lighting=lighting.warning(model) if lighting else "",
+                                  method=method, src=base64.b64encode(jpg).decode("ascii") if ok else "",
                                   found=bool(feature), small=bool(feature and min(feature.box[2:]) < 32),
                                   dark=bool(np.mean(image) < 50))
 

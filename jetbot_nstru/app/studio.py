@@ -3,6 +3,7 @@ import secrets
 import threading
 import time
 
+from .camera import CameraPanel
 from .page import replace_required
 from .core import App, build_page, PAGE_HIDE
 from .manual import ManualPanel
@@ -14,7 +15,7 @@ from .teacher import Teacher
 from .race import KeyPresses, LinePanel, RacePanel as BaseRacePanel, TrimPanel
 
 
-VERSION = "0.5.0-beta.15"
+VERSION = "0.5.0-beta.16"
 
 
 class Tuning(PidPanel):
@@ -227,6 +228,10 @@ class Workshop(App):
                 race = self.panels["mission"]
                 with race._lock:
                     race._finish("หยุดขณะพัก", False)
+            if path in ("/manual/arm", "/pid/start", "/trim/run", "/mission/start"):
+                camera = self.panels.get("camera")
+                if camera and camera.restore_at is not None:
+                    raise ValueError("รอกล้องปรับแสงก่อนเริ่ม")
             if self.lesson:
                 reply = self.lesson.guard(path, data)
                 if reply is not None:
@@ -241,6 +246,8 @@ class Workshop(App):
         with self.gate:
             if self.lesson:
                 self.lesson.expire()
+            if "camera" in self.panels:
+                frame = self.panels["camera"].process(frame, now, self.active)
             return super().step(frame, now, fps)
 
 
@@ -384,6 +391,8 @@ class Controller:
     def step(self, frame, now, fps):
         with self.app.gate:
             if not self.discovery.paired:
+                if "camera" in self.app.panels:
+                    self.app.panels["camera"].restore(now)
                 if self.pending:
                     if now >= self.request_until:
                         self.pending = None
@@ -401,7 +410,7 @@ class Controller:
             return picture, motors
 
 
-PANELS = [ManualPanel, TrimPanel, LinePanel, Tuning, Teacher, RacePanel, MaintenancePanel]
+PANELS = [ManualPanel, TrimPanel, CameraPanel, LinePanel, Tuning, Teacher, RacePanel, MaintenancePanel]
 
 
 STYLE = """
@@ -456,7 +465,9 @@ function connected(){
   $("pairing").hidden=true;$("identify").hidden=false;
   $("pairButton").disabled=false;ping();
 }
+function resetLink(){offline=false;ack=null;linkLoss.close();$("connection").hidden=true;}
 function controlBusy(){
+  resetLink();
   allowed=false;waiting=false;changing=false;clearTimeout(changeTimer);
   document.querySelectorAll("dialog[open]").forEach(d=>d.close());
   $("connection").hidden=true;
@@ -467,6 +478,7 @@ function controlBusy(){
   $("transferButton").hidden=true;$("transferCancel").hidden=true;$("matchCode").hidden=true;
 }
 function otherOwner(message){
+  resetLink();
   allowed=false;waiting=false;changing=false;clearTimeout(changeTimer);
   document.querySelectorAll("dialog[open]").forEach(d=>d.close());
   $("pairing").hidden=false;$("identify").hidden=true;
@@ -564,6 +576,7 @@ def studio_page(title, panels, device_id, demo=False):
         prefix += "const hadToken=!!localStorage.getItem('controller-'+studioId);\n"
     page = replace_required(page,
         ("function activate(r) {", """function activate(r) {
+      if(r.active!=="camera" && $("cam_password")){ $("cam_password").value="";$("cam_extras").open=false; }
       if(r.active!=="mission" && $("drive_pass")){
         $("drive_pass").value="";$("drive_tools").open=false;$("drive_check").hidden=true;
       }"""))

@@ -98,13 +98,16 @@ def fit(folder, features, epochs, rate, augment, stop, report):
     total = len(train) + len(valid)
     report(dict(images=0, total=total))
     reading = time.monotonic()
-    vectors, labels = [], []
+    vectors, labels, lights = [], [], []
     for n, (path, label) in enumerate(valid + train):
         if stop.is_set():
             return
         frame = cv2.imread(str(path))
         if frame is None:
             raise ValueError("เปิดภาพไม่ได้ในกลุ่ม " + NAMES[label])
+        if n >= len(valid):
+            grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            lights.append(int(np.percentile(grey, 90)))
         image = model_input(frame, CROP, sign_features(frame, STUDIO_CONFIG))
         vectors.append(features(image))
         labels.append(label)
@@ -140,7 +143,7 @@ def fit(folder, features, epochs, rate, augment, stop, report):
     labels = (x[:k] @ saved).argmax(1)
     matrix = np.bincount(len(NAMES)*y[:k] + labels, minlength=len(NAMES)**2)
     return dict(center=center, weights=saved, accuracy=best, count=total, validation=k,
-                method=CROP, fallback=fallback, matrix=matrix.reshape(len(NAMES), -1).tolist())
+                light=int(np.median(lights)), method=CROP, fallback=fallback, matrix=matrix.reshape(len(NAMES), -1).tolist())
 
 
 def save(path, result):
@@ -164,6 +167,10 @@ def load(path, demo):
                       count=int(f["count"]), validation=int(f["validation"]), method=method)
         if not 0 <= result["accuracy"] <= 1 or not 0 < result["validation"] <= result["count"]:
             raise ValueError("ข้อมูลผลฝึกไม่ถูกต้อง")
+        if "light" in f and f["light"].shape == () and f["light"].dtype.kind in "iu":
+            light = int(f["light"])
+            if 1 <= light <= 255:
+                result["light"] = light
         if "matrix" in f:
             m = f["matrix"]
             if (m.shape != (len(NAMES), len(NAMES)) or m.dtype.kind not in "iu" or

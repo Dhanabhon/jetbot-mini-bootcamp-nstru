@@ -375,7 +375,9 @@ function showInput(s){
   $("ai_input").hidden=!p.src;
   $("ai_method").textContent=(s.demo?"ภาพจำลอง":"ภาพเข้า AI")+" · "+(!p.found&&p.method==="sign-v2"?"ภาพเต็มเมื่อไม่พบป้าย":methodName(p.method));
   const warn=[];
-  if(p.dark)warn.push("ภาพมืด ลองเพิ่มแสง");
+  if(p.lighting)warn.push(p.lighting);
+  if(p.quality)warn.push(p.quality);
+  else if(p.dark)warn.push("ภาพมืด ลองเพิ่มแสง");
   if(tab===0&&label==="none"){
     if(p.found)warn.push("ยังเห็นกรอบป้าย ลองนำป้ายออก");
   }else if(!p.found)warn.push("ไม่พบกรอบป้าย ขยับป้ายเข้ากลางภาพ");
