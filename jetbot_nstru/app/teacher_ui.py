@@ -4,6 +4,10 @@ CONTROLS = """
 :root{--ai-loss:var(--warning);--ai-dim:rgb(3 10 20 / 78%)}
 #ai_demo[hidden]{display:none}
 #ai_models{display:grid;gap:8px}
+#ai_memory:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+#ai_ram{font-size:15px;font-variant-numeric:tabular-nums;color:var(--muted);flex:1 1 190px}
+#ai_ram[data-low=true]{color:var(--warning)}
+#ai_release{font-size:15px;padding:8px 12px}
 #ai_prepare{padding:10px 12px;border-left:3px solid var(--accent);background:var(--bg)}
 #ai_prepare[data-state=error]{color:var(--bad-text);border-color:currentColor}
 #ai_prepare progress{display:block;width:100%;height:8px;margin-top:8px;accent-color:var(--accent)}
@@ -82,6 +86,8 @@ CONTROLS = """
 <div id="ai_steps" role="group" aria-label="ขั้นตอนสอน AI">
 <button>เก็บภาพ</button><button>ฝึก</button><button>ทดสอบ</button><button>ใช้กับรถ</button>
 </div>
+<div id="ai_memory" hidden><span id="ai_ram"></span>
+<button id="ai_release" disabled>คืน RAM ของ AI</button></div>
 <div id="ai_prepare" hidden><strong id="ai_stage" role="status"></strong>
 <progress id="ai_stage_meter" max="4" value="0" aria-labelledby="ai_stage"></progress></div>
 <label id="ai_demo" hidden>ป้ายในสนามจำลอง<select id="ai_scene"></select></label>
@@ -180,7 +186,7 @@ function ask(text, action){
 function select(i){
   tab=i;
   $("ai_preview").hidden=(tab!==0&&tab!==2)||!current?.inputPreview;
-  if(current){showInput(current);$("ai_demo").hidden=!current.demo||tab===1||tab===3;}
+  if(current){showPreparation(current);showInput(current);$("ai_demo").hidden=!current.demo||tab===1||tab===3;}
   if(tab!==3&&!sending)delivery("","");
   steps.forEach((b,n)=>b.setAttribute("aria-pressed",n===i));
   pages.forEach((p,n)=>p.hidden=n!==i);
@@ -337,17 +343,31 @@ $("ai_threshold").onchange=e=>cmd("set",{threshold:Number(e.target.value)});
 $("ai_votes").onchange=e=>{delivery("","");cmd("set",{votes:Number(e.target.value)});};
 $("ai_correct").onclick=()=>select(0);
 let sending=false,currentApplied="",choosing=false;
+$("ai_release").onclick=()=>ask("คืน RAM และกลับไปใช้ Classic? รูป โมเดล และค่าจูนยังอยู่ ต้องเลือกโมเดลใหม่ก่อนแข่ง AI",async()=>{
+  if(await cmd("release",{confirm:true})){
+    $("ai_mode").value="classic";delivery("","");
+    if(current)showPreparation(current);
+  }
+});
 function showPreparation(s){
-  const stage=s.aiStage||0, waiting=choosing||(stage>0&&stage<4);
-  const issue=s.aiIssue||s.aiError;
-  const text=issue||(choosing?"กำลังเลือกโมเดล":[
+  const stage=s.aiStage||0, waiting=choosing||s.releasing||(stage>0&&stage<4);
+  const train=tab===1||s.training;
+  const limit=train?s.trainMinimum:s.aiMinimum;
+  const classic=tab===3&&$("ai_mode").value==="classic";
+  const issue=s.releasing||classic?"":(train?s.trainIssue:s.aiIssue||s.aiError);
+  $("ai_memory").hidden=s.demo||!limit;
+  $("ai_ram").textContent=s.releasing?"กำลังคืน RAM…":"RAM ว่าง "+(s.ram==null?"–":s.ram)+
+    " MiB · "+(s.cold?"เปิด AI":train?"ฝึก":"อ่านป้าย")+" ≥ "+limit+" MiB";
+  $("ai_ram").dataset.low=String(s.ram!=null&&s.ram<limit);
+  $("ai_release").disabled=!s.canRelease||sending||choosing||busy;
+  const text=issue||(classic&&!s.releasing?"":s.releasing?"กำลังปิด AI และคืน RAM":choosing?"กำลังเลือกโมเดล":[
     "", "ตรวจระบบผ่านแล้ว รอภาพจากกล้อง", "กำลังเตรียม AI ครั้งแรกอาจใช้เวลาสักครู่",
     "กำลังตรวจผลจากภาพสด", "พร้อมทดสอบ AI ช่อง "+s.preview
   ][stage]);
   $("ai_prepare").hidden=!text||s.training;
   $("ai_prepare").dataset.state=issue?"error":"ready";
   if($("ai_stage").textContent!==text)$("ai_stage").textContent=text;
-  $("ai_stage_meter").hidden=!!issue||!waiting;
+  $("ai_stage_meter").hidden=!!issue||!waiting||s.releasing;
   $("ai_stage_meter").value=choosing?0:stage;
   $("ai_apply").disabled=sending||waiting||s.training||($("ai_mode").value!=="classic"&&
     (!!issue||!s.scores.length));
@@ -479,7 +499,7 @@ panels.signs={show(s){
   $("ai_engine").textContent=(s.demo?"จำลองด้วยภาพย่อ เก็บชั่วคราว":"ResNet18 บนรถ")+" · กันภาพช่วงท้ายของแต่ละกลุ่มไว้ตรวจผลประมาณ 20%";
   for(const b of steps)b.disabled=sending||(s.training&&b!==steps[1]);
   for(const id of ["ai_snap","ai_burst","ai_library","ai_epochs","ai_rate","ai_slot","ai_augment","ai_scene"])$(id).disabled=s.training||busy;
-  $("ai_train").disabled=s.training||busy||choosing||!!s.aiIssue||(s.aiStage>0&&s.aiStage<4)||Math.min(...counts)<s.minimum;
+  $("ai_train").disabled=s.training||busy||choosing||s.releasing||!!s.trainIssue||(s.aiStage>0&&s.aiStage<4)||Math.min(...counts)<s.minimum;
   $("ai_stop").disabled=!s.training;
   const p=s.progress;
   trainingProgress(s,Math.min(...counts)>=s.minimum);

@@ -15,7 +15,7 @@ from .teacher import Teacher
 from .race import KeyPresses, LinePanel, RacePanel as BaseRacePanel, TrimPanel
 
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 class Tuning(PidPanel):

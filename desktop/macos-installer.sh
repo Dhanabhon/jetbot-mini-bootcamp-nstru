@@ -12,4 +12,4 @@ pkgbuild --analyze --root "$stage/root" "$stage/components.plist"
 plutil -replace 0.BundleIsRelocatable -bool NO "$stage/components.plist"
 pkgbuild --root "$stage/root" --component-plist "$stage/components.plist" \
   --install-location /Applications --identifier th.ac.nstru.jetbotstudio \
-  --version 1.0.0 --ownership recommended "$out/JetBot-Studio-1.0.0-macOS-arm64.pkg"
+  --version 1.0.1 --ownership recommended "$out/JetBot-Studio-1.0.1-macOS-arm64.pkg"

@@ -230,13 +230,14 @@ const aiEvents={service_start:"เปิดบริการ",prepare:"เร�
   preview_failed:"ทดสอบ AI ไม่ผ่าน",training:"เริ่มฝึก",training_complete:"ฝึกสำเร็จ",
   training_error:"ฝึกไม่สำเร็จ",training_cancelled:"หยุดฝึก",blocked:"ระงับการเปิด AI",
   training_blocked:"ระงับการฝึก",race_ai:"เริ่มภารกิจ AI",resource_limit:"ทรัพยากรไม่พร้อม",
+  released:"คืน RAM แล้ว",release_failed:"คืน RAM ไม่สำเร็จ",
   resources_ok:"ทรัพยากรกลับสู่เกณฑ์",race_error:"อ่านภาพ AI ไม่สำเร็จ"};
 function showAiHealth(h){
   $("maint_ai").hidden=!h;
   if(!h)return;
   const v=h.values||{}, volts=mv=>mv==null?"อ่านไม่ได้":(mv/1000).toFixed(3)+" V";
   $("maint_input").textContent="ไฟเข้า Jetson "+volts(v.inputMv);
-  $("maint_ram").textContent="RAM ว่าง "+(v.freeMiB==null?"อ่านไม่ได้":v.freeMiB+" MiB");
+  $("maint_ram").textContent="RAM ว่าง "+(v.freeMiB==null?"อ่านไม่ได้":v.freeMiB+" MiB")+" · เกณฑ์ "+h.minimum+" MiB";
   $("maint_temp").textContent="CPU/GPU สูงสุด "+(v.tempC==null?"อ่านไม่ได้":v.tempC+" °C");
   const issue=[h.issue,h.logOK?"":"บันทึกเหตุการณ์ไม่ได้ ตรวจพื้นที่บนรถ"].filter(Boolean).join(" ");
   $("maint_ai_issue").hidden=!issue;

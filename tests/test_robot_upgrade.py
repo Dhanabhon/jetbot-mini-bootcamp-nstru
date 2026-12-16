@@ -97,7 +97,7 @@ def test_release_check_detects_active_service(robot, monkeypatch, capsys, versio
     monkeypatch.setattr(u.sys, "argv", ["upgrade.py", "--check"])
     assert u.main() == 0
     output = capsys.readouterr().out
-    assert "JETBOT-05" in output and "Available: 1.0.0" in output
+    assert "JETBOT-05" in output and "Available: 1.0.1" in output
     assert action + " available. No changes." in output
     assert not robot[1]
 

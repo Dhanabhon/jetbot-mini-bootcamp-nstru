@@ -11,7 +11,9 @@ import numpy as np
 from .. import sign_learning as ml
 from ..signs import Detection, STUDIO_CONFIG, SignVoter, classify, detect_sign, sign_features
 from .core import Panel
+from .ai_health import LOAD_MIB
 from .ai_preview import Preview
+from .ai_encoder import Encoder
 from .signs import DATASET_DIR, Viewer, render
 from .teacher_ui import CONTROLS, SCRIPT
 
@@ -33,7 +35,7 @@ class Teacher(Panel):
         self.demo = demo
         self.folder = Path(directory)
         self.viewer = Viewer(str(self.folder), ml.NAMES)
-        self.features = ml.Features(demo)
+        self.features = ml.Features(True) if demo else Encoder()
         self.config = self.applied_config = STUDIO_CONFIG
         self.models = {}
         self.message = ""
@@ -49,8 +51,8 @@ class Teacher(Panel):
         self.threshold, self.votes = 70, 4
         self.applied_threshold, self.applied_votes = .7, 4
         self.scores, self.history = [], []
-        self.runtime = None if demo else Preview(self)
         self.training = False
+        self.runtime = None if demo else Preview(self)
         self.input_preview = None
         self.input_time = float("-inf")
         self.status = "idle"
@@ -67,9 +69,14 @@ class Teacher(Panel):
     def state(self):
         with self._lock:
             ai = self.runtime
+            health = getattr(self.ctx, "ai_health", None)
+            values = health.current() if health else None
             return dict(counts=dict(self.viewer.counts), minimum=self.minimum, demo=self.demo,
                         aiStage=ai.stage if ai else 0, aiError=ai.error if ai else "",
-                        aiIssue=ai.issue() if ai else "",
+                        aiIssue=ai.issue() if ai else "", trainIssue=ai.issue(True) if ai else "",
+                        cold=bool(ai and ai.minimum() == LOAD_MIB), ram=values and values["freeMiB"], aiMinimum=ai.minimum() if ai else None,
+                        trainMinimum=ai.minimum(True) if ai else None, releasing=bool(ai and ai.releasing),
+                        canRelease=bool(ai and ai.can_release()),
                         inputPreview=self.input_preview, trainStatus=self.status,
                         training=self.training, progress=dict(self.progress), history=list(self.history),
                         message=self.message, scores=self.scores, classic=self.classic,
@@ -128,7 +135,13 @@ class Teacher(Panel):
             return self.state()
         if self.training:
             raise ValueError("รอให้ฝึกเสร็จ หรือหยุดฝึกก่อน")
-        if action == "/scene" and self.demo:
+        if self.runtime and self.runtime.releasing:
+            raise ValueError("กำลังคืน RAM ให้รถ")
+        if action == "/release":
+            if not self.runtime or data.get("confirm") is not True:
+                raise ValueError("ตรวจสถานะ AI และยืนยันก่อนคืน RAM")
+            self.runtime.release()
+        elif action == "/scene" and self.demo:
             self.scene = label
             self.input_preview = None
             self.last = float("-inf")
@@ -183,7 +196,7 @@ class Teacher(Panel):
             if self.runtime:
                 if self.runtime.stage in (1, 2, 3):
                     raise ValueError("รอ AI เตรียมพร้อมก่อนฝึก")
-                issue = self.runtime.issue()
+                issue = self.runtime.issue(True)
                 if issue:
                     self.runtime.event("training_blocked", slot)
                     raise ValueError(issue)
@@ -239,10 +252,15 @@ class Teacher(Panel):
         return self.state()
 
     def _train(self, slot, epochs, rate, augment):
+        class ResourcesUnavailable(Exception):
+            pass
+
         def report(values):
-            issue = self.runtime.issue() if self.runtime else ""
+            if self.runtime and values.get("images"):
+                self.runtime.warm = True
+            issue = self.runtime.issue(True) if self.runtime else ""
             if issue:
-                raise ValueError(issue)
+                raise ResourcesUnavailable(issue)
             with self._lock:
                 self.progress.update(values)
                 if "epoch" in values:
@@ -271,6 +289,9 @@ class Teacher(Panel):
                     self.progress["best"] = result["accuracy"]
                     self.status = "complete"
                     self.message = "บันทึกโมเดลช่อง {} แล้ว ลองยกป้ายใหม่ให้กล้องดู".format(slot)
+        except ResourcesUnavailable:
+            self.status = "cancelled"
+            self.message = "หยุดฝึกเพราะทรัพยากรไม่พร้อม เก็บโมเดลเดิมไว้ เมื่อพร้อมให้เริ่มฝึกอีกครั้ง"
         except Exception as exc:
             self.status = "error"
             self.message = "ฝึกไม่ได้ ตรวจภาพ พื้นที่ว่าง และ ResNet18 ({})".format(str(exc)[:120])
@@ -358,8 +379,8 @@ class Teacher(Panel):
         self.classic = classic.label.lower() if classic else "none"
         if not self.training and self.preview and self.runtime:
             self.runtime.step(frame, self.preview, now)
-            if self.runtime.error:
-                self.message = self.runtime.error
+            if self.runtime.error or self.runtime.interrupted:
+                self.message = self.runtime.error or "หยุดทดสอบแล้ว เมื่อพร้อมให้เลือกโมเดลอีกครั้ง"
                 self.preview = None
         elif not self.training and self.preview:
             try:

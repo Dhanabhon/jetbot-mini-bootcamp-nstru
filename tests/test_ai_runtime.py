@@ -67,7 +67,7 @@ def test_cold_prediction_must_not_hold_the_heartbeat_gate(tmp_path):
 def healthy(app, folder):
     from jetbot_nstru.app.ai_health import AIHealth
     h = app.ctx.ai_health = AIHealth(folder, Mock())
-    h.last = dict(inputMv=4900, tempC=35, freeMiB=2000)
+    h.last = dict(inputMv=4900, tempC=35, freeMiB=2500)
     h.updated = time.monotonic()
     return h
 
@@ -225,3 +225,124 @@ def test_reboot_log_ignores_partial_tail_and_rotates(tmp_path,monkeypatch):
     assert (tmp_path/"studio-ai.jsonl.1").exists()
     assert "service_start" in new.path.read_text()
     assert "prepare" not in new.path.read_text()
+
+
+def test_05_ram_trace_and_live_recovery(tmp_path):
+    app,t,r = lab(tmp_path)
+    h = healthy(app,tmp_path)
+    h.runtime = t.runtime
+    h.last.update(freeMiB=2498, tempC=25.5, inputMv=5056)
+    t.features = lambda frame: np.zeros(512)
+    assert t.state()["aiMinimum"] == h.snapshot()["minimum"] == 2304
+    app.handle("/signs/preview", {"slot":1})
+    tick(app)
+    t.runtime.future.result(timeout=1)
+    for ram in (749,723,713):
+        h.last["freeMiB"] = ram
+        tick(app)
+        assert t.state()["ram"] == ram
+        assert not t.state()["aiIssue"] and not h.snapshot()["issue"]
+        assert t.runtime.stage == 4
+    assert app.handle("/signs/deploy", {"mode":"ai"})["applied"]
+    h.last["freeMiB"] = 639
+    time.sleep(.21)
+    tick(app)
+    assert t.preview is None and not t.scores and not t.runtime.verified(1)
+    assert app.handle("/signs/deploy", {"mode":"classic"})["applied"]
+    assert "RAM" in t.state()["aiIssue"]
+    h.last["freeMiB"] = 640
+    assert not t.state()["aiIssue"] and not t.state()["aiError"]
+    assert "RAM" not in t.state()["message"]
+    with pytest.raises(ValueError):
+        app.handle("/signs/deploy", {"mode":"ai"})
+    app.handle("/signs/preview", {"slot":1})
+    wait_live(app,t)
+    assert t.runtime.verified(1) and t.mode == "classic" and not r.running
+
+
+def test_workload_limits_and_training_abort(tmp_path, monkeypatch):
+    app,t,_ = lab(tmp_path)
+    h = healthy(app,tmp_path)
+    t.viewer.counts = dict.fromkeys(t.viewer.counts, 30)
+    options = dict(slot=2,epochs=10,rate=.5,augment=True)
+    t.features = Mock(return_value=np.zeros(512))
+    h.last["freeMiB"] = 2303
+    for action,data in (("train",options),("preview",dict(slot=1))):
+        with pytest.raises(ValueError,match="RAM"):
+            app.handle("/signs/"+action,data)
+    t.features.assert_not_called()
+    h.last["freeMiB"] = 2304
+    app.handle("/signs/preview", {"slot":1})
+    wait_live(app,t)
+    h.last["freeMiB"] = 703
+    assert not t.state()["aiIssue"] and t.state()["trainIssue"]
+    with pytest.raises(ValueError,match="RAM"):
+        app.handle("/signs/train",options)
+    h.last["freeMiB"] = 704
+    def fit(folder, features, epochs, rate, augment, stop, report):
+        report(dict(images=1))
+        h.last["freeMiB"] = 703
+        report(dict(images=2))
+        pytest.fail("did not stop on low RAM")
+    monkeypatch.setattr("jetbot_nstru.app.teacher.ml.fit",fit)
+    app.handle("/signs/train",options)
+    t.worker.join(timeout=1)
+    assert t.status == "cancelled" and not t.training and not t.path(2).exists()
+    assert t.state()["aiMinimum"] == 640 and t.state()["trainMinimum"] == 704
+
+
+def test_release_returns_to_classic_preserves_files_and_blocks_concurrent_use(tmp_path,monkeypatch):
+    from jetbot_nstru.app.ai_encoder import Encoder
+    from jetbot_nstru.sign_learning import save
+    app,t,r = lab(tmp_path)
+    h = healthy(app,tmp_path)
+    save(t.path(1),t.models[1])
+    original = t.path(1).read_bytes()
+    monkeypatch.setattr(Encoder,"__call__",lambda self, frame:np.zeros(512))
+    entered,finish = threading.Event(), threading.Event()
+    def release():
+        entered.set()
+        finish.wait(2)
+    monkeypatch.setattr(t.features,"release",release)
+    app.handle("/signs/preview",dict(slot=1))
+    wait_live(app,t)
+    app.handle("/signs/deploy",dict(mode="ai"))
+    with pytest.raises(ValueError):
+        app.handle("/signs/release",dict(confirm=1))
+    assert t.mode == "ai"
+    try:
+        app.handle("/signs/release",dict(confirm=True))
+        assert entered.wait(1)
+        assert app.handle("/ping",{})["state"]["releasing"]
+        for path in ("/signs/preview","/signs/train","/signs/release","/mission/start"):
+            with pytest.raises(ValueError):
+                app.handle(path,dict(slot=1,confirm=True))
+        app.handle("/halt",{})
+        assert not r.running and not r.armed
+    finally:
+        finish.set()
+    t.runtime.pool.submit(lambda:None).result(1)
+    assert not t.runtime.busy() and not t.runtime.validated and not t.scores
+    assert t.active is t.preview is None and t.mode == "classic"
+    assert t.path(1).read_bytes() == original and 1 in t.models
+    h.last["freeMiB"] = 713
+    assert t.state()["cold"] and not t.state()["canRelease"]
+    with pytest.raises(ValueError,match="RAM"):
+        app.handle("/signs/preview",dict(slot=1))
+
+
+def test_encoder_disconnect_cannot_cold_restart_during_race(monkeypatch):
+    from jetbot_nstru.app.ai_encoder import Encoder
+    import socket
+    enc = Encoder()
+    enc.channel,peer = socket.socketpair()
+    peer.close()
+    enc.process = Mock()
+    monkeypatch.setattr(enc,"_start",Mock())
+    with pytest.raises((OSError,EOFError)):
+        enc(line_frame())
+    with pytest.raises(RuntimeError):
+        enc(line_frame())
+    enc._start.assert_not_called()
+    enc.release()
+    assert not enc.failed and enc.process is None

@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as folder:
     key = Mock()
     key.pressed.return_value = False
     health = ctx.ai_health = AIHealth(Path(folder), Mock())
-    health.sensors.sample.return_value = dict(inputMv=4896,freeMiB=2048,tempC=36)
+    health.sensors.sample.return_value = dict(inputMv=4896,freeMiB=2498,tempC=36)
     health.start()
     teacher = Teacher(ctx, folder)
     teacher.models[1] = dict(method="full-v1",count=202,accuracy=.95,validation=39,
@@ -40,6 +40,9 @@ with tempfile.TemporaryDirectory() as folder:
     gate = Controller(app, discovery)
 
     def post(path, data):
+        if path == "/test/ram":
+            health.sensors.sample.return_value = dict(inputMv=4896, freeMiB=data["ram"], tempC=36)
+            return {}
         if path == "/test/key":
             key.pressed.return_value = data["down"]
             return {}

@@ -8,6 +8,7 @@ import pytest
 
 from jetbot_nstru import fsm, sign_learning as ml
 from jetbot_nstru.app.core import Context
+from jetbot_nstru.app.ai_encoder import Encoder
 from jetbot_nstru.app.studio import RacePanel, Teacher, Tuning, Workshop
 from studio_demo import Course
 from test_app import line_frame
@@ -24,10 +25,13 @@ def trained_head(tmp_path_factory):
             course.index = course.route.index(label)
             course.distance = .09 + ((i*13) % 40)*.011
             assert cv2.imwrite(str(folder/label/("%02d.jpg" % i)), course.frame(.23*i))
-    features = ml.Features(False)
+    features = Encoder()
     result = ml.fit(folder, features, 30, 1.5, True, threading.Event(), lambda _: None)
     print("Synthetic validation", result["accuracy"], "n =", result["validation"])
-    return features, result
+    try:
+        yield features, result
+    finally:
+        features.release()
 
 
 @pytest.mark.parametrize("fps", [5, 10, 20])

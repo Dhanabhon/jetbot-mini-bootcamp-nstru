@@ -146,7 +146,7 @@ def main():
         sys.exit("Missing installation directory or invalid robot.conf. No changes.")
     ssid = ssid_for(number)
     action = "Upgrade" if current != TARGET else "Repair"
-    print("Robot: {}   Installed: {}   Available: 1.0.0".format(ssid, current.name.split("-")[-1]))
+    print("Robot: {}   Installed: {}   Available: 1.0.1".format(ssid, current.name.split("-")[-1]))
     print("Wi-Fi, pairing, photos, models and race history will be kept.")
     if "--check" in sys.argv:
         print(action + " available. No changes.")
@@ -162,7 +162,7 @@ def main():
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, signal.default_int_handler)
     replace(Path.cwd(), current, ssid, choice == "2")
-    print("Studio 1.0.0 ready. Rebooting.", flush=True)
+    print("Studio 1.0.1 ready. Rebooting.", flush=True)
     systemctl("reboot")
     return 0
 
