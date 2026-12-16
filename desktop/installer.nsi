@@ -4,7 +4,7 @@ Unicode true
 !define APP "JetBot Studio"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\JetBotStudio"
 Name "${APP}"
-OutFile "JetBot-Studio-0.5-Windows-x64-Setup.exe"
+OutFile "JetBot-Studio-1.0.0-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\JetBot Studio"
 RequestExecutionLevel user
 SetCompressor zlib

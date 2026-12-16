@@ -13,29 +13,31 @@ from tools.robot_setup import saved_robot_number, ssid_for
 HOME = Path.home()
 SERVICE = "jetbot-studio.service"
 UNIT = Path("/etc/systemd/system") / SERVICE
-TARGET = HOME / "jetbot-studio-0.5"
+TARGET = HOME / "jetbot-studio-1.0"
+BETA = HOME / "jetbot-studio-0.5"
 PREVIOUS = HOME / "jetbot-studio-0.3"
 OLD = HOME / "jetbot-studio-0.2"
 CONFIG = HOME / ".jetbot-nstru"
 
 
 def installed():
+    supported = (TARGET, BETA, PREVIOUS, OLD)
     for path in HOME.glob("jetbot-studio-[0-9]*"):
-        if path.is_dir() and path not in (OLD, PREVIOUS, TARGET):
+        if path.is_dir() and path not in supported:
             sys.exit("Unknown or newer Studio version. Refusing downgrade: " + str(path))
-    for path in (OLD, PREVIOUS, TARGET, UNIT):
+    for path in supported + (UNIT,):
         if path.is_symlink():
             sys.exit("Unexpected installation symlink: " + str(path))
     if UNIT.is_file():
         workdir = subprocess.check_output(
             ["systemctl", "show", "-p", "WorkingDirectory", "--value", SERVICE]).decode().strip()
-        if workdir not in (str(OLD), str(PREVIOUS), str(TARGET)):
+        if workdir not in map(str, supported):
             sys.exit("Unsupported Studio service path: " + workdir)
         return Path(workdir)
     if active("is-active") or active("is-enabled") or subprocess.call(
             ["systemctl", "cat", SERVICE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
         sys.exit("Custom Studio service detected. No changes.")
-    for path in (TARGET, PREVIOUS, OLD):
+    for path in supported:
         if path.exists():
             if not (path / "jetbot_studio.py").is_file():
                 sys.exit("Unrecognized installation: " + str(path))
@@ -144,7 +146,7 @@ def main():
         sys.exit("Missing installation directory or invalid robot.conf. No changes.")
     ssid = ssid_for(number)
     action = "Upgrade" if current != TARGET else "Repair"
-    print("Robot: {}   Installed: {}   Available: 0.5".format(ssid, current.name.split("-")[-1]))
+    print("Robot: {}   Installed: {}   Available: 1.0.0".format(ssid, current.name.split("-")[-1]))
     print("Wi-Fi, pairing, photos, models and race history will be kept.")
     if "--check" in sys.argv:
         print(action + " available. No changes.")
@@ -160,7 +162,7 @@ def main():
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, signal.default_int_handler)
     replace(Path.cwd(), current, ssid, choice == "2")
-    print("Studio 0.5 ready. Rebooting.", flush=True)
+    print("Studio 1.0.0 ready. Rebooting.", flush=True)
     systemctl("reboot")
     return 0
 

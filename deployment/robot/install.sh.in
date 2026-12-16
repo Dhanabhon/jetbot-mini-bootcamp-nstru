@@ -4,7 +4,7 @@ set -euo pipefail
 fail() { echo "$*" >&2; exit 1; }
 [[ $# == 0 || ( $# == 1 && $1 == --check ) ]] || fail "Usage: bash $0 [--check]"
 [[ $(id -un) == jetson && $HOME == /home/jetson ]] || fail "Run as jetson without sudo."
-target=$HOME/jetbot-studio-0.5
+target=$HOME/jetbot-studio-1.0
 for command in flock curl nmcli iw ip ss systemctl sudo hostnamectl; do
     command -v "$command" >/dev/null || fail "Missing $command."
 done
@@ -18,7 +18,7 @@ tail -n +"$line" "$0" > "$stage/robot.tar.gz"
 cd "$stage"
 echo '@DIGEST@  robot.tar.gz' | sha256sum -c - || fail "Damaged installer. Copy the file again."
 tar -xzf robot.tar.gz
-cd jetbot-studio-0.5
+cd jetbot-studio-1.0
 /usr/bin/python3 -B - <<'PY'
 from importlib.util import find_spec
 from jetbot_studio import PANELS
@@ -108,8 +108,8 @@ tmp.replace(path)
 PY
 listeners=$(ss -H -ltn 'sport = :8080')
 [[ -z $listeners ]] || fail "Port 8080 is in use. Close the other controller and retry."
-mv -Tn "$stage/jetbot-studio-0.5" "$target"
-[[ ! -d $stage/jetbot-studio-0.5 ]] || fail "Destination exists."
+mv -Tn "$stage/jetbot-studio-1.0" "$target"
+[[ ! -d $stage/jetbot-studio-1.0 ]] || fail "Destination exists."
 cd "$target"
 # The existing installer uses nstru_status as a fallback if the camera fails.
 if ! systemctl is-enabled --quiet nstru_status.service; then

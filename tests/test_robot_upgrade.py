@@ -7,7 +7,7 @@ from deployment.robot import upgrade as u
 
 @pytest.fixture
 def robot(tmp_path, monkeypatch):
-    for name in ('OLD', 'PREVIOUS', 'TARGET', 'CONFIG', 'UNIT'):
+    for name in ('OLD', 'PREVIOUS', 'BETA', 'TARGET', 'CONFIG', 'UNIT'):
         monkeypatch.setattr(u, name, tmp_path / getattr(u, name).name)
     monkeypatch.setattr(u, 'HOME', tmp_path)
     u.CONFIG.mkdir()
@@ -27,7 +27,7 @@ def robot(tmp_path, monkeypatch):
     return stage, calls
 
 
-@pytest.mark.parametrize('version', ['OLD', 'PREVIOUS', 'TARGET'])
+@pytest.mark.parametrize('version', ['OLD', 'PREVIOUS', 'BETA', 'TARGET'])
 @pytest.mark.parametrize('clean', [True, False])
 @pytest.mark.parametrize('failed', [True, False])
 def test_replace(robot, version, clean, failed):
@@ -57,8 +57,9 @@ def test_replace(robot, version, clean, failed):
     assert (u.CONFIG / 'studio.id').read_text() == 'team-five'
 
 
-def test_newer_installation_is_never_replaced(robot):
-    (u.HOME / 'jetbot-studio-0.4').mkdir()
+@pytest.mark.parametrize("directory", ["jetbot-studio-0.4", "jetbot-studio-1.1"])
+def test_newer_installation_is_never_replaced(robot, directory):
+    (u.HOME / directory).mkdir()
     with pytest.raises(SystemExit, match='downgrade'):
         u.installed()
     assert not robot[1]
@@ -83,3 +84,31 @@ def test_camera_timeout_blocks_reboot(robot, monkeypatch):
                         b'{"status":"stale","ssid":"JETBOT-05","deviceId":"team-five"}')
     with pytest.raises(RuntimeError, match='not become ready'):
         u.verify('JETBOT-05', 'team-five')
+
+@pytest.mark.parametrize("version,action", [("BETA", "Upgrade"), ("TARGET", "Repair")])
+def test_release_check_detects_active_service(robot, monkeypatch, capsys, version, action):
+    # The previous folder remains on disk even when the new service is active.
+    for path in (u.BETA, u.TARGET):
+        path.mkdir()
+        (path / "jetbot_studio.py").touch()
+    current = getattr(u, version)
+    monkeypatch.setattr(u.subprocess, "check_output", lambda args: str(current).encode())
+    monkeypatch.setattr(u, "saved_robot_number", lambda: 5)
+    monkeypatch.setattr(u.sys, "argv", ["upgrade.py", "--check"])
+    assert u.main() == 0
+    output = capsys.readouterr().out
+    assert "JETBOT-05" in output and "Available: 1.0.0" in output
+    assert action + " available. No changes." in output
+    assert not robot[1]
+
+
+def test_release_detects_unregistered_beta_and_rejects_symlinks(robot):
+    u.UNIT.unlink()
+    u.BETA.mkdir()
+    (u.BETA / "jetbot_studio.py").touch()
+    from unittest.mock import patch
+    with patch.object(u, "active", return_value=False), patch.object(u.subprocess, "call", return_value=1):
+        assert u.installed() == u.BETA
+        u.TARGET.symlink_to(u.BETA, target_is_directory=True)
+        with pytest.raises(SystemExit, match="symlink"):
+            u.installed()

@@ -25,7 +25,7 @@ const checks: Record<string, string> = {
   "PyTorch / torchvision / CUDA":
     'python3 -c "import torch, torchvision; print(torch.__version__); print(torchvision.__version__); print(torch.cuda.is_available()); raise SystemExit(0 if torch.cuda.is_available() else 1)"',
   ResNet18:
-    "{ cd ~/jetbot-studio-0.5 || cd ~/jetbot-studio-0.3; } && echo 'f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec  models/resnet18-f37072fd.pth' | sha256sum -c -",
+    "{ cd ~/jetbot-studio-1.0 2>/dev/null || cd ~/jetbot-studio-0.5 2>/dev/null || cd ~/jetbot-studio-0.3; } && echo 'f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec  models/resnet18-f37072fd.pth' | sha256sum -c -",
   Studio: "systemctl is-active jetbot-studio.service",
   "กล้อง / ภาพล่าสุด":
     "curl -fsS --max-time 4 http://127.0.0.1:8080/api/v1/info | python3 -c \"import sys,json; s=json.load(sys.stdin)['status']; print(s); sys.exit(s!='ready')\"",
@@ -381,11 +381,11 @@ function Workspace({
     run("route");
     try {
       const [output, code] = await runCommand(
-        "python3 ~/jetbot-studio-0.5/jetbot_nstru/app/route_code.py",
+        "{ cd ~/jetbot-studio-1.0 2>/dev/null || cd ~/jetbot-studio-0.5; } && python3 jetbot_nstru/app/route_code.py",
       );
       say(code === 0 && /^[0-9]{6}$/.test(output.trim())
         ? "รหัสเส้นทาง " + output.trim() + " ใช้ครั้งเดียวภายใน 5 นาทีที่หน้าแข่ง"
-        : "ออกรหัสไม่ได้ ตรวจว่าอัปเดตรถเป็น Beta 18 แล้ว");
+        : "ออกรหัสไม่ได้ ตรวจว่าอัปเดตรถเป็น 1.0.0 แล้ว");
     } catch (e) {
       say(String(e));
     } finally {
