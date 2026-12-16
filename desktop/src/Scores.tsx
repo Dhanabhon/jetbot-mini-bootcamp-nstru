@@ -1,3 +1,4 @@
+import { readStored } from "./storage";
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { ArrowLeft, Trophy } from "lucide-react";
@@ -41,18 +42,32 @@ function rank([a, b]: Run[]) {
     a.dnf && b.dnf ? -Math.max(a.signs, b.signs) : 1,
   ];
 }
+function validRuns(value: unknown): value is Run[][] {
+  return Array.isArray(value) && value.length === 8 && value.every(row =>
+    Array.isArray(row) && row.length === 2 && row.every(r =>
+      r && typeof r.time === "string" && /^\d{0,5}(\.\d{0,2})?$/.test(r.time) &&
+      typeof r.dnf === "boolean" && typeof r.park === "boolean" &&
+      [r.wrong, r.lost, r.hit, r.signs].every(n => Number.isInteger(n) && n >= 0 && n <= 99) &&
+      r.signs <= 3));
+}
 export function Scores({ back }: { back: () => void }) {
-  const [runs, setRuns] = useState<Run[][]>(
-    () =>
-      JSON.parse(localStorage.getItem(key) || "null") ??
-      Array.from({ length: 8 }, () => [blank(), blank()]),
-  );
+  const [stored] = useState(() => readStored(key, validRuns,
+    Array.from({ length: 8 }, () => [blank(), blank()])));
+  const [runs, setRuns] = useState(stored.value);
+  const [warning, warn] = useState(stored.warning);
   const [team, setTeam] = useState(0);
   const [round, setRound] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const r = runs[team][round];
+  const resets = r.wrong + r.lost;
   function save(next: Run[][]) {
-    localStorage.setItem(key, JSON.stringify(next));
+    if (stored.blocked) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      warn("บันทึกคะแนนไม่ได้ ตรวจพื้นที่ว่าง");
+      return;
+    }
     setRuns(next);
   }
   function edit(p: Partial<Run>) {
@@ -107,35 +122,42 @@ export function Scores({ back }: { back: () => void }) {
         <h2>
           <Trophy /> ผลการแข่งขัน
         </h2>
+        {warning && <p role="alert">{warning}</p>}
         <div className="scoreline">
           <span>ทีม</span>
           <span>รอบ 1</span>
           <span>รอบ 2</span>
           <span>ดีที่สุด</span>
+          <span>อันดับ</span>
         </div>
-        {order.map(({ i, k }) => (
-          <button data-tip="เลือกทีมเพื่อดูหรือแก้ผลการแข่งขัน"
-            key={i}
-            className={"scoreline row " + (team === i ? "chosen" : "")}
-            onClick={() => setTeam(i)}
-          >
-            <b>0{i + 1}</b>
-            <span>{text(runs[i][0])}</span>
-            <span>{text(runs[i][1])}</span>
-            <b>
-              {Number.isFinite(k[0])
-                ? (k[0] / 100).toFixed(2)
-                : k[3] <= 0
-                  ? "DNF"
-                  : "—"}
-            </b>
-          </button>
-        ))}
+        {runs.map((row, i) => {
+          const position = order.findIndex(entry => entry.i === i);
+          const k = order[position].k;
+          return (
+            <button data-tip="เลือกทีมเพื่อดูหรือแก้ผลการแข่งขัน"
+              key={i}
+              className={"scoreline row " + (team === i ? "chosen" : "")}
+              onClick={() => setTeam(i)}
+            >
+              <b>0{i + 1}</b>
+              <span>{text(row[0])}</span>
+              <span>{text(row[1])}</span>
+              <b>
+                {Number.isFinite(k[0])
+                  ? (k[0] / 100).toFixed(2)
+                  : k[3] <= 0
+                    ? "DNF"
+                    : "—"}
+              </b>
+              <span>{Number.isFinite(k[0]) || k[3] <= 0 ? position + 1 : "—"}</span>
+            </button>
+          );
+        })}
         <div className="tools">
           <button data-tip="เก็บผลทุกทีมเป็นไฟล์สำหรับเปิดในตารางคำนวณ" className="alt" onClick={exportScores}>
             ส่งออก CSV
           </button>
-          <button data-tip="เปิดหน้าถามก่อนล้างผลทุกทีม" className="alt" onClick={() => setConfirm(true)}>
+          <button data-tip="เปิดหน้าถามก่อนล้างผลทุกทีม" className="alt" disabled={stored.blocked} onClick={() => setConfirm(true)}>
             เริ่มงานใหม่
           </button>
         </div>
@@ -143,7 +165,7 @@ export function Scores({ back }: { back: () => void }) {
           <div className="confirm">
             ล้างผลทั้ง 8 ทีมบนเครื่องนี้?
             <div className="tools">
-              <button data-tip="กลับไปดูผลโดยไม่ลบข้อมูล" onClick={() => setConfirm(false)}>ยกเลิก</button>
+              <button className="alt" data-tip="กลับไปดูผลโดยไม่ลบข้อมูล" onClick={() => setConfirm(false)}>ยกเลิก</button>
               <button data-tip="ลบผลทั้งสองรอบของทุกทีมบนเครื่องนี้"
                 className="danger"
                 onClick={() => {
@@ -158,13 +180,13 @@ export function Scores({ back }: { back: () => void }) {
         )}
         <p className="note">{exported}</p>
       </section>
-      <section className="panel">
+      <section className="panel" inert={stored.blocked}>
         <small>ทีม 0{team + 1} สำหรับกรรมการ</small>
         <div className="tools">
           {[0, 1].map((j) => (
             <button data-tip="เลือกรอบที่ต้องการกรอกผล"
               key={j}
-              className={round === j ? "" : "alt"}
+              className="alt" aria-pressed={round === j}
               onClick={() => setRound(j)}
             >
               รอบ {j + 1}
@@ -185,7 +207,7 @@ export function Scores({ back }: { back: () => void }) {
         {(
           [
             ["wrong", "ผิดป้าย +10"],
-            ["lost", "วางใหม่ +5"],
+            ["lost", "หลุดเส้น/หยุดเอง +5"],
             ["hit", "ชนป้าย +3"],
             ["signs", "ป้ายที่ทำถูก"],
           ] as const
@@ -211,7 +233,7 @@ export function Scores({ back }: { back: () => void }) {
         ))}
         <div className="tools">
           <button data-tip="เลือกเมื่อจอดสนิทเพื่อหักเวลา 3 วินาที"
-            className={r.park ? "" : "alt"}
+            className="alt"
             aria-pressed={r.park}
             onClick={() => edit({ park: !r.park })}
           >
@@ -225,8 +247,13 @@ export function Scores({ back }: { back: () => void }) {
             DNF
           </button>
         </div>
+        <div role={resets > 3 ? "alert" : "status"}>
+          วางใหม่ {resets} / 3 ครั้ง
+          {resets === 3 && " · ใช้ครบแล้ว"}
+          {resets > 3 && (r.dnf ? " · DNF ตามกติกา" : " · เกินกำหนด เป็น DNF ตามกติกา ให้กรรมการกด DNF")}
+        </div>
         <h2>Net Time {text(r)}</h2>
-        <small>บันทึกบนเครื่องอัตโนมัติ</small>
+        {!stored.blocked && <small>บันทึกบนเครื่องอัตโนมัติ</small>}
       </section>
     </main>
   );

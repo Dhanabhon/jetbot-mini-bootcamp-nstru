@@ -22,6 +22,18 @@ test("KEY1 approval, reload and reject a second operator", async ({
   await expect(page.locator("#pad")).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator("#pad")).toBeVisible();
+  await page.waitForResponse("**/ping");
+  const duplicate = await page.context().newPage();
+  await duplicate.goto(base, { waitUntil: "domcontentloaded" });
+  await expect(duplicate.locator("#pairTitle")).toHaveText("มีหน้าควบคุมเปิดอยู่แล้ว");
+  await expect(duplicate.locator("#pairActions a")).toHaveAttribute("href", "/live");
+  await expect(duplicate.locator("#pad")).toBeHidden();
+  await expect(duplicate.locator("#connection")).toBeHidden();
+  await expect(duplicate.locator("#transferButton")).toBeHidden();
+  await duplicate.getByRole("button", { name: "ลองอีกครั้ง" }).click();
+  await expect(duplicate.locator("#pairInfo")).toContainText("หน้าต่างเดิม");
+  await duplicate.close();
+  await page.bringToFront();
   await page.getByRole("tab", { name: "แข่ง (KEY1)" }).click();
   await page.getByRole("button", { name: "เตรียมแข่ง" }).click();
   await expect(page.locator("#mission_start")).toHaveText("รอกด KEY1 บนรถ");

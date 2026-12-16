@@ -81,7 +81,7 @@ test("scoreboard remembers results without internet", async ({ page }) => {
   await page.goto("/");
   await page.getByText("บันทึกคะแนน 8 ทีม").click();
   await page.getByLabel(/เวลาบน OLED/).fill("40");
-  await page.getByRole("button", { name: "เพิ่มวางใหม่ +5" }).click();
+  await page.getByRole("button", { name: "เพิ่มหลุดเส้น/หยุดเอง +5" }).click();
   await page.getByText("จอดสนิท −3").click();
   await expect(page.getByText("Net Time 42.00")).toBeVisible();
   await page.reload();
@@ -235,3 +235,196 @@ test("NSTRU team presets, comparison and rehearsal", async ({page}) => {
   await expect(page.locator("#mission_issue")).toContainText("สาเหตุที่หยุด");
   await expect(page.locator("#mission_pending")).toHaveText("—");
 });
+
+const demo = "http://127.0.0.1:18082";
+test("Space stops from controls including before the first running reply",async ({page})=>{
+  await page.goto(demo,{waitUntil:"domcontentloaded"});
+  await page.locator('nav [data-panel=pid]').click();
+  await expect(page.locator("#pid_kp")).toBeVisible();
+  await page.request.post(demo + "/reset-track", {data:{}});
+  await expect(page.locator("#pid_stop")).toHaveCSS("background-color","rgb(50, 65, 86)");
+  await expect(page.locator("#pid_start")).toHaveCSS("background-color","rgb(98, 234, 199)");
+  await expect(page.locator("#pid_save")).toHaveCSS("border-top-style","solid");
+  let halts=0;
+  await page.route("**/halt",route=>{halts++;return route.fulfill({status:503,json:{error:"halt failed"}})});
+  await page.locator("#pid_kp").press("Space");
+  await expect(page.locator("#msg")).toContainText("halt failed");
+  await page.locator('nav [data-panel=trim]').click();
+  await expect(page.locator("section[data-panel=trim] .row2 + #connection + #msg")).toHaveCount(1);
+  await page.locator("#trim_run").click();
+  await page.locator("#trim_drift").press("Space");
+  await expect.poll(()=>halts).toBe(2);
+  await page.locator('nav [data-panel=pid]').click();
+  await page.locator("#pid_start").click();
+  await expect(page.locator("#pid_stop")).toBeEnabled();
+  await expect(page.locator("#pid_stop")).toHaveCSS("background-color","rgb(183, 47, 72)");
+  await page.evaluate(()=>
+    document.querySelector('section[data-panel="pid"]')!.insertAdjacentHTML("afterbegin",
+      '<div id="fields"><input type="checkbox"><input type="text"><textarea></textarea><select><option>A</option></select></div>'));
+  for(const el of await page.locator("#fields > *").all())await el.press("Space");
+  await expect.poll(()=>halts).toBe(6);
+  await expect(page.locator("#fields input").first()).not.toBeChecked();
+  await expect(page.locator("#fields textarea")).toHaveValue("");
+  await page.locator("#pid_stop").click();
+  await expect(page.locator("#pid_start")).toBeEnabled();
+  await page.locator("#fields input").first().press("Space");
+  await expect(page.locator("#fields input").first()).toBeChecked();
+  await page.locator("#fields textarea").press("Space");
+  await expect(page.locator("#fields textarea")).toHaveValue(" ");
+});
+
+test("a hung ping is aborted, one miss tolerated, reconnect clears alert",async ({page})=>{
+  await page.addInitScript(()=>{
+    const real=window.fetch;let calls=0;
+    Object.assign(window,{stalled:true});
+    window.fetch=(path,options)=>{
+      if(path!=="/ping"||!(window as any).stalled)return real(path,options);
+      calls++;
+      document.title=String(calls);
+      return new Promise((_,reject)=>options?.signal?.addEventListener("abort",()=>{
+        calls--;document.body.dataset.aborted="yes";reject(Error("timeout"));
+      }));
+    };
+  });
+  await page.goto(demo,{waitUntil:"domcontentloaded"});
+  const alert=page.locator("#connection");
+  await expect(page.locator("body")).toHaveAttribute("data-aborted","yes",{timeout:1300});
+  await expect(alert).toBeHidden();
+  await expect(alert).toContainText("ขาดการเชื่อมต่อ");
+  await expect(alert).toBeVisible();
+  await expect(page).toHaveTitle("1");
+  await page.evaluate(()=>{(window as any).stalled=false});
+  await expect(alert).toBeHidden();
+});
+
+test("pinned race controls, readiness, message and colors",async ({page})=>{
+  await page.goto(demo,{waitUntil:"domcontentloaded"});
+  await page.locator('nav [data-panel=manual]').click();
+  await expect(page.locator("#manual_beep")).toHaveCSS("border-top-style","solid");
+  await expect(page.locator("h1")).toHaveCSS("color","rgb(242, 248, 255)");
+  await page.locator('nav [data-panel=mission]').click();
+  await expect(page.locator("#mission_stop")).toHaveCount(1);
+  await expect(page.locator("#race_summary")).toBeVisible();
+  await expect(page.locator("#race_checklist [data-level=ok]").first()).toBeHidden();
+  await expect(page.locator("#race_checks")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#race_checklist [data-level=bad], #race_checklist [data-level=warn]")).toHaveCount(0);
+  const checkbox=page.locator("#mission_compensate");
+  const checked=await checkbox.isChecked();
+  await checkbox.press("Space");
+  await expect(checkbox).toBeChecked({checked:!checked});
+  await checkbox.press("Space");
+  await expect(checkbox).toBeChecked({checked});
+  await expect(page.locator("#race_bar + #connection + #msg")).toHaveCount(1);
+  await expect(page.locator("#msg")).toHaveAttribute("aria-live","polite");
+  await page.evaluate(()=>{const m=document.getElementById("msg")!;m.className="bad";m.textContent="ทดสอบ"});
+  await expect(page.locator("#msg")).toHaveCSS("color","rgb(255, 134, 144)");
+  for(const [width,height] of [[1100,770],[390,844]]){
+    await page.setViewportSize({width,height});
+    for(const top of [0,10000]){
+      await page.evaluate(y=>window.scrollTo(0,y),top);
+      for(const id of ["main img:first-child","#mission_time","#mission_stop","#mission_start","#msg"])
+        await expect(page.locator(id).first()).toBeInViewport({ratio:0.99});
+    }
+  }
+});
+
+test("live viewer uses readable Thai status",async ({page})=>{
+  await page.route("**/live/state",route=>route.fulfill({json:{active:"แข่ง",connected:true,mission:{
+    mode:"FOLLOW",running:true,elapsed:1,events:["FOLLOW"],bonus:{signs:0,stops:0,parked:false}}}}));
+  await page.goto(demo+"/live",{waitUntil:"domcontentloaded"});
+  await expect(page.locator("#c_mode")).toContainText("ตามเส้น");
+  await expect(page.locator("#events")).not.toContainText("FOLLOW");
+  expect(await page.locator("body *").evaluateAll(nodes=>nodes.every(el=>parseFloat(getComputedStyle(el).fontSize)>=14))).toBe(true);
+});
+
+test("an expired ping cannot restore the previous tab",async ({page})=>{
+  await page.addInitScript(()=>{
+    const real=window.fetch;
+    let first=true;
+    window.fetch=(path,options)=>{
+      if(path!=="/ping"||!first)return real(path,options);
+      first=false;
+      return new Promise(resolve=>{
+        (window as any).reply=()=>resolve(Response.json({active:"manual",state:{moving:false}}));
+      });
+    };
+  });
+  await page.goto(demo,{waitUntil:"domcontentloaded"});
+  await page.locator('nav [data-panel=pid]').click();
+  await expect(page.locator("#pid_kp")).toBeVisible();
+  await page.waitForResponse("**/ping");
+  await page.evaluate(()=> (window as any).reply());
+  await expect(page.locator("#pid_kp")).toBeVisible();
+});
+
+test("a lost start reply cannot turn Space into a checkbox click", async ({page}) => {
+  await page.goto(demo, {waitUntil:"domcontentloaded"});
+  await page.locator('nav [data-panel=mission]').click();
+  const checkbox = page.locator("#mission_compensate");
+  await expect(checkbox).toBeEnabled();
+  const checked = await checkbox.isChecked();
+  await expect(page.locator("#mission_start")).toBeEnabled();
+  let stops = 0;
+  await page.route("**/halt", route => { stops++; return route.continue(); });
+  await page.route("**/ping", route => route.abort());
+  await page.route("**/mission/start", async route => {
+    await route.fetch(); // server received Start but the operator never received its response
+    await route.abort();
+  });
+  await page.locator("#mission_start").click();
+  await expect(page.locator("#msg")).toContainText("ส่งไม่สำเร็จ");
+  await checkbox.press("Space");
+  await expect.poll(() => stops).toBe(1);
+  await expect(checkbox).toBeChecked({checked});
+  await expect(page.locator("#mission_stop")).toBeDisabled();
+});
+
+test("a one-way connection stops a PC run and does not restart it", async ({page, request}) => {
+  await page.goto(demo, {waitUntil:"domcontentloaded"});
+  await page.locator('nav [data-panel=mission]').click();
+  await page.locator("#mission_practice").selectOption("nstru");
+  await expect(page.locator("#mission_task")).toContainText("NSTRU");
+  await page.locator("#mission_start").click();
+  await expect(page.locator("#mission_stop")).toBeEnabled();
+  let delivered = 0;
+  await page.route("**/ping", async route => {
+    await route.fetch();
+    delivered++;
+    await route.abort();
+  });
+  const state = async () => (await (await request.get(demo+"/live/state")).json()).mission;
+  await expect(page.locator("#connection")).toBeVisible();
+  await expect.poll(async () => (await state()).running).toBe(false);
+  expect(delivered).toBeGreaterThan(2);
+  await page.unroute("**/ping");
+  await expect(page.locator("#connection")).toBeHidden();
+  await expect(page.locator("#mission_start")).toBeEnabled();
+  expect((await state()).running).toBe(false);
+});
+
+for (const raw of ["{", '[{"kp":"bad"}]']) {
+  test("bad garage entry preserves originals and leaves AI and race usable " + raw, async ({page}) => {
+    const errors: string[] = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(value => {
+      localStorage.setItem("garage-demo-local", value);
+      localStorage.setItem("garage-demo-local.backup", "older");
+    }, raw);
+    await page.goto(demo, {waitUntil:"domcontentloaded"});
+    await page.locator('nav [data-panel=pid]').click();
+    await expect(page.locator("#garage_status")).toContainText("สำรองไว้");
+    await expect(page.locator("#garage button")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("garage-demo-local"))).toBe(raw);
+    await page.locator("#keep").click();
+    await expect(page.locator("#garage button")).toHaveCount(1);
+    expect(await page.evaluate(() => localStorage.getItem("garage-demo-local.backup"))).toBe("older");
+    expect(await page.evaluate(() => localStorage.getItem("garage-demo-local.backup.1"))).toBe(raw);
+    await page.locator('nav [data-panel=signs]').click();
+    await page.locator("#ai_library").click();
+    await expect(page.locator("#ai_album")).toBeVisible();
+    await page.locator("#ai_close").click();
+    await page.locator('nav [data-panel=mission]').click();
+    await expect(page.locator("#mission_start")).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
+}

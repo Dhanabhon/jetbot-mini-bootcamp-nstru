@@ -12,7 +12,7 @@ class ManualPanel(Panel):
     title = "ทดลองขับ"
     controls = """
 <style>
-:root{--pad:#233850;--held:#55ebc2;--held-ink:#102433}
+:root{--pad:#203751;--held:var(--accent);--held-ink:var(--button-ink)}
 #pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #pad button{touch-action:none;user-select:none;font-size:18px;padding:16px 0}
 #pad button[data-key]{color:var(--text);background:var(--pad)}
@@ -72,7 +72,7 @@ for(const el of document.querySelectorAll("#pad [data-key]")){
 }
 window.addEventListener("keydown",e=>{
   if(active!=="manual")return;
-  if(e.code==="Space"){e.preventDefault();stop();return;}
+  if(e.code==="Space"){if(press)e.preventDefault();stop();return;}
   if(!keys[e.code] || e.metaKey || e.ctrlKey || e.altKey)return;
   e.preventDefault();
   if(!e.repeat)hold(keys[e.code],e.code);

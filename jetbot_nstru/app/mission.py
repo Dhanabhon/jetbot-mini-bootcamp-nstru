@@ -148,10 +148,12 @@ class MissionPanel(Panel):
 <p id="mission_task" class="hint"></p>
 """ + driving_ui.CONTROLS + """
 """ + race_ui.CHECKS + """
+<div id="race_bar" hidden>
+<p class="big" id="mission_time" aria-label="เวลาที่วิ่ง">0.0 s</p>
 <div class="row2"><button class="go" id="mission_start">Start</button><button class="halt" id="mission_stop">Stop (Space)</button></div>
+</div>
 <div id="mission_issue" role="status" hidden></div>
 <div id="race_path" hidden><strong id="race_count"></strong><p id="race_actions"></p></div>
-<p class="big" id="mission_time" aria-label="เวลาที่วิ่ง">0.0 s</p>
 <table id="mission_monitor">
   <tr><td>สถานะ</td><td><b id="mission_mode">-</b></td></tr>
   <tr><td>วิธีอ่าน</td><td id="mission_reader"></td></tr>
@@ -165,11 +167,11 @@ class MissionPanel(Panel):
 """ + race_ui.REVIEW + """
 <label class="row"><input type="checkbox" id="mission_watch_only"> ดูอย่างเดียว ไม่สั่งมอเตอร์</label>
 <label class="row"><input type="checkbox" id="mission_compensate"> ชดเชยแบตเตอรี่ (เทียบกับแรงดันตอนบันทึก)</label>
-<label><span>cross_time: วิ่งตรงเข้าจุดตัดก่อนเลี้ยว (s) <b id="mission_cross_time_v"></b></span>
+<label><span>วิ่งตรงเข้าจุดตัดก่อนเลี้ยว (วินาที) · cross_time <b id="mission_cross_time_v"></b></span>
   <input id="mission_cross_time" type="range" min="0.1" max="1" step="0.05"></label>
-<label><span>turn_speed: ความเร็วตอนหมุนตัว <b id="mission_turn_speed_v"></b></span>
+<label><span>ความเร็วตอนหมุนตัว · turn_speed <b id="mission_turn_speed_v"></b></span>
   <input id="mission_turn_speed" type="range" min="0.2" max="0.6" step="0.01"></label>
-<label><span>cooldown: กันอ่านแยกเดิมซ้ำ (s) <b id="mission_cooldown_v"></b></span>
+<label><span>กันอ่านแยกเดิมซ้ำ (วินาที) · cooldown <b id="mission_cooldown_v"></b></span>
   <input id="mission_cooldown" type="range" min="0.3" max="3" step="0.1"></label>
 <details id="mission_extra"><summary>ปรับขั้นสูง</summary>""" + "".join(
         '<label><span>{} <b id="mission_{}_v"></b></span>'
@@ -182,6 +184,8 @@ class MissionPanel(Panel):
 <button class="save" id="mission_save">บันทึก (แรงดันแบตตอนนี้เป็นค่าอ้างอิง)</button>
 """
     script = driving_ui.SCRIPT + race_ui.SCRIPT + "const raceRanges=" + json.dumps(list(LIMITS)) + """;
+$("connection").before($("race_bar"));
+$("race_bar").hidden = active !== "mission";
 const raceLabels={THINK:"หยุดตัดสินใจ",SEARCH:"ค้นหาเส้น",ALIGN:"จัดแนวรถ",LEFT:"ซ้าย", RIGHT:"ขวา", STOP:"หยุด", PARKING:"จอด", STRAIGHT:"ตรง", FOLLOW:"ตามเส้น", CROSS:"ข้ามแยก", TURN_LEFT:"หมุนซ้าย", TURN_RIGHT:"หมุนขวา", PARK_APPROACH:"หาเส้น T", PARK_OFFSET:"ขยับเข้าจอด", DONE:"จอดแล้ว", FAILED:"หยุดตรวจเส้นทาง", STOP_WAIT:"หยุดรอ"};
 const raceTasks={route:"เส้นทางกำหนดโดยวิทยากร",calibrate:"ทดสอบล้อทีละขั้น",nstru:"สนามซ้อม NSTRU มีป้ายซ้าย ขวา และ P จุดเขียวที่ไม่มีป้ายให้ตรงไป",full:"อ่านป้ายก่อนถึงจุดเขียว ถ้าไม่มีป้ายให้ตรงไป",line:"วางบนทางตรงที่มีระยะเหลือพอ",cross:"เริ่มก่อนจุดเขียว หยุดเมื่อข้ามแยก",left:"เริ่มก่อนจุดเขียว ฝึกซ้ายโดยไม่ต้องมีป้าย",right:"เริ่มก่อนจุดเขียว ฝึกขวาโดยไม่ต้องมีป้าย",sign:"ยกป้ายให้กล้องดู มอเตอร์จะไม่หมุน",park:"วางรถบนเส้นหลังจุดเขียวสุดท้าย หันหน้าเข้าเส้น T"};
 $("mission_practice").onchange=e=>act("set",{practice:e.target.value});

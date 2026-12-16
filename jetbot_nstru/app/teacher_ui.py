@@ -1,14 +1,14 @@
 """Thai sign workshop controls shared by Studio and its offline simulator."""
 CONTROLS = """
 <style>
-:root{--ai-ink:#102433;--ai-loss:#ffd084;--ai-dim:rgb(3 10 20 / 78%)}
+:root{--ai-loss:var(--warning);--ai-dim:rgb(3 10 20 / 78%)}
 #ai_demo[hidden]{display:none}
 #ai_models{display:grid;gap:8px}
 .ai_page select:focus-visible,#ai_scene:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #ai_steps{display:flex;flex-wrap:wrap;gap:4px}
 #ai_steps button{background:var(--bg);color:var(--muted);flex:auto;padding:8px}
-#ai_steps button[aria-pressed=true],#ai_classes button[aria-pressed=true]{color:var(--ai-ink);background:var(--accent)}
-#ai_classes button{padding:8px;background:var(--line);color:var(--text)}
+#ai_steps button[aria-pressed=true]{color:var(--accent);background:var(--bg);border-color:var(--accent)}
+#ai_classes button{padding:8px}
 #ai_classes span{display:block;font-size:14px;font-weight:400}
 .ai_page:not([hidden]){display:grid;gap:12px}
 .ai_page select,#ai_scene{color:var(--text);background:var(--bg);border:1px solid var(--outline);padding:8px;font:inherit;border-radius:8px;width:100%}
@@ -20,8 +20,9 @@ CONTROLS = """
 #ai_album{box-sizing:border-box;width:min(900px,95vw);max-height:92vh;color:var(--text);background:var(--panel);border:1px solid var(--outline);border-radius:16px;padding:20px;overflow:auto}
 #ai_album::backdrop{background:var(--ai-dim)}
 #ai_filter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#ai_album #ai_filter button{padding:6px;background:var(--line);color:var(--text)}
-#ai_album #ai_filter button[aria-pressed=true]{background:var(--accent);color:var(--ai-ink)}
+#ai_album #ai_filter button{padding:6px}
+#ai_classes button,#ai_album #ai_filter button{background:transparent;border:1px solid var(--outline);color:var(--text)}
+#ai_classes button[aria-pressed=true],#ai_album #ai_filter button[aria-pressed=true]{background:var(--pad, #203751);color:var(--accent);border-color:var(--accent)}
 #ai_filter span{display:block;font-size:14px;font-weight:400}
 #ai_album button{font:inherit;font-size:16px;min-height:40px;padding:8px 12px}
 #ai_album button:focus-visible,#ai_library:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -154,8 +155,8 @@ async function inspect(item,index,total){
   const id=previewId;
   selected=item;
   [...$("ai_gallery").children].forEach((b,i)=>b.setAttribute("aria-pressed",i===index));
-  $("ai_caption").textContent=words[category]+" ภาพที่ "+(page*6+index+1)+" จาก "+total;
-  $("ai_feedback").textContent="กำลังเปิดภาพ…";
+  feedback($("ai_caption"), words[category]+" ภาพที่ "+(page*6+index+1)+" จาก "+total);
+  feedback($("ai_feedback"), "กำลังเปิดภาพ…");
   try{
     if(!item.src)throw new Error("ภาพนี้เปิดไม่ได้ ลบออกแล้วถ่ายใหม่ได้");
     const data=await post("/signs/photo",{label:category,id:item.id});
@@ -165,9 +166,9 @@ async function inspect(item,index,total){
     if(id!==previewId||!album.open)return;
     original.alt=$("ai_caption").textContent;
     original.hidden=false;
-    $("ai_feedback").textContent="ตรวจว่าป้ายชัดและตรงกับหมวดที่เลือก";
+    feedback($("ai_feedback"), "ตรวจว่าป้ายชัดและตรงกับหมวดที่เลือก");
   }catch(e){
-    if(id===previewId)$("ai_feedback").textContent=e.message;
+    if(id===previewId)feedback($("ai_feedback"), e.message, true);
   }finally{
     if(id===previewId)remove.disabled=deleting||(original.hidden&&!!item.src);
   }
@@ -177,8 +178,8 @@ async function gallery(index=0){
   clearImage();
   $("ai_gallery").replaceChildren();
   $("ai_page_nav").hidden=true;
-  $("ai_caption").textContent="กำลังเปิดคลังภาพ…";
-  $("ai_feedback").textContent="";
+  feedback($("ai_caption"), "กำลังเปิดคลังภาพ…");
+  feedback($("ai_feedback"), "");
   try{
     const data=await post("/signs/gallery",{label:category,page});
     if(id!==serial||!album.open)return;
@@ -186,8 +187,8 @@ async function gallery(index=0){
     current.counts[category]=data.total;
     filters();
     if(!data.total){
-      $("ai_caption").textContent="ยังไม่มีภาพในหมวด"+words[category];
-      $("ai_feedback").textContent="ปิดคลังแล้วเลือก “เก็บภาพ” เพื่อถ่ายเพิ่ม";
+      feedback($("ai_caption"), "ยังไม่มีภาพในหมวด"+words[category]);
+      feedback($("ai_feedback"), "ปิดคลังแล้วเลือก “เก็บภาพ” เพื่อถ่ายเพิ่ม");
       return;
     }
     data.photos.forEach((item,i)=>{
@@ -206,7 +207,7 @@ async function gallery(index=0){
     $("ai_prev").disabled=page===0;$("ai_next").disabled=(page+1)*6>=data.total;
     const n=Math.min(index,data.photos.length-1);
     await inspect(data.photos[n],n,data.total);
-  }catch(e){if(id===serial)$("ai_caption").textContent=e.message;}
+  }catch(e){if(id===serial)feedback($("ai_caption"), e.message, true);}
 }
 const categories=names.map(name=>{
   const b=document.createElement("button");
@@ -247,7 +248,7 @@ remove.onclick=()=>{
         filters();
         if(photo===selected)await gallery(index);
       }
-    }catch(e){if(album.open&&photo===selected)$("ai_feedback").textContent=e.message;}
+    }catch(e){if(album.open&&photo===selected)feedback($("ai_feedback"), e.message, true);}
     finally{
       deleting=false;
       $("ai_album_body").inert=false;

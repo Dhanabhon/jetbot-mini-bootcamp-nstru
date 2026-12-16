@@ -4,16 +4,16 @@ CHECKS = """
 <style>
 /* Hallmark: NSTRU race instruments, existing Studio theme */
 /* Compact comparison stays below the start controls. */
-:root{--race-warning:#ffd683}
+:root{--race-warning:var(--warning)}
 #race_checks,#race_review{margin:12px 0;border-block:1px solid var(--line);padding:12px 0}
 #race_checks summary,#race_review summary{cursor:pointer;font-weight:600}
 #race_checks summary:focus-visible,#race_review summary:focus-visible,#race_review button:focus-visible{
   outline:2px solid var(--accent);outline-offset:3px}
 #race_checks [data-level=ok]{color:var(--accent)}
-#race_checks [data-level=warn]{color:var(--race-warning)}
-#race_checks [data-level=bad]{color:var(--text);background:var(--bad);padding:0 8px;border-radius:4px}
-#race_checklist{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin-top:12px}
-#race_checklist b{justify-self:end;text-align:right}
+[data-level=warn]{color:var(--race-warning)}
+[data-level=bad]{color:var(--text);background:var(--bad);padding:0 8px;border-radius:4px}
+#race_checklist,#race_issues:not(:empty){display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin-top:12px}
+#race_checklist b,#race_issues b{justify-self:end;text-align:right}
 #race_photos{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:13em;overflow:auto}
 #race_photos button{text-align:left;padding:8px 12px;font-size:inherit}
 #race_photos button[aria-pressed=true]{box-shadow:inset 4px 0 var(--accent);background:var(--bg);color:var(--accent)}
@@ -30,11 +30,11 @@ CHECKS = """
 #race_sets tr[data-selected=true],#race_path strong{color:var(--accent)}
 #race_sets button{font-size:inherit;min-height:44px;padding:8px 12px}
 #race_sets button:active{box-shadow:inset 0 0 0 2px var(--accent)}
-#race_sets button:disabled{opacity:.55;cursor:not-allowed}
 #race_sets p,#race_path p{margin:8px 0}
 #race_path{padding-block:12px;overflow-wrap:anywhere}
 #race_diff{font-size:.9em;line-height:1.65}
 </style>
+<div id="race_issues"></div>
 <details id="race_checks">
   <summary><span id="race_summary" aria-live="polite">ตรวจความพร้อมก่อนแข่ง</span></summary>
   <div id="race_checklist"></div>
@@ -78,15 +78,15 @@ function inspectSet(){
     "%  ยืนยันป้าย "+v.votes+" ภาพ  เกณฑ์ "+Math.round(v.confidence*100)+"%":"ช่องว่าง ตั้งชื่อแล้วเก็บค่าปัจจุบัน";
 }
 $("race_slot").onchange=()=>{
-  cancelSet();$("race_note").textContent="";
+  cancelSet();feedback($("race_note"), "");
   $("race_name").value=savedSets[slotNo()-1]?.name||"";inspectSet();
 };
 $("race_name").oninput=cancelSet;
 function askSet(action){
   const slot=slotNo(), name=$("race_name").value.trim(), item=savedSets[slot-1];
-  if(action==="save"&&!name){$("race_note").textContent="ตั้งชื่อชุดก่อนบันทึก";return;}
+  if(action==="save"&&!name){feedback($("race_note"), "ตั้งชื่อชุดก่อนบันทึก", true);return;}
   requestSet={slot,action,name,replace:!!item,confirm:true};
-  $("race_note").textContent="";
+  feedback($("race_note"), "");
   $("race_ask").textContent=action==="save"?
     "เก็บ "+name+" ในช่อง "+slot+(item?" ทับชุด "+item.name+" หรือไม่":" หรือไม่"):
     "แทนค่าที่กำลังจูนด้วย "+item.name+" รวมล้อและวิธีอ่านป้ายหรือไม่";
@@ -101,9 +101,9 @@ $("race_yes").onclick=async()=>{
   try{
     const state=await post("/mission/preset",req);
     if(active==="mission")show(state);
-    $("race_note").textContent=req.action==="save"?"เก็บชุดแล้ว":"เรียกใช้แล้ว ตรวจภาพกล้องและเพดานกำลังก่อนเริ่ม";
+    feedback($("race_note"), req.action==="save"?"เก็บชุดแล้ว":"เรียกใช้แล้ว ตรวจภาพกล้องและเพดานกำลังก่อนเริ่ม");
     $("race_name").value=state.presets[req.slot-1].name;
-  }catch(e){$("race_note").textContent=e.message;}
+  }catch(e){feedback($("race_note"), e.message, true);}
 };
 function raceSets(s){
   $("race_sets").hidden=!s.presets?.length||s.driving.profile!=="nstru";
@@ -133,26 +133,27 @@ function raceChecks(s) {
   raceSets(s);racePath(s);
   const checks=s.checks||[], box=$("race_checks"), title=$("race_summary");
   box.hidden=!checks.length;
-  if(!checks.length)return;
+  if(!checks.length){$("race_issues").replaceChildren();return;}
   const bad=checks.filter(r=>r[2]==="bad"), warn=checks.filter(r=>r[2]==="warn");
   const level=bad.length?"bad":warn.length?"warn":"ok";
   if(title.dataset.level!==level){
     title.dataset.level=level;
-    box.open=level==="bad";
+    box.open=false;
   }
   const summary=bad.length?"ยังไม่พร้อม ตรวจ "+bad.map(r=>r[0]).join(", "):
     warn.length?"ควรตรวจ "+warn.map(r=>r[0]).join(", "):"ตรวจความพร้อมแล้ว";
   if(title.textContent!==summary)title.textContent=summary;
-  const list=$("race_checklist");
-  if(list.children.length!==checks.length*2){
-    list.replaceChildren();
-    for(const row of checks)list.append(document.createElement("span"),document.createElement("b"));
+  for(const [list,rows] of [[$("race_issues"),bad.concat(warn)],[$("race_checklist"),checks.filter(c=>c[2]==="ok")]]){
+    if(list.children.length!==rows.length*2){
+      list.replaceChildren();
+      for(const row of rows)list.append(document.createElement("span"),document.createElement("b"));
+    }
+    rows.forEach(([key,value,status],i)=>{
+      list.children[i*2].textContent=key;
+      const v=list.children[i*2+1];v.dataset.level=status;
+      v.textContent=({ok:"✓ ",warn:"! ",bad:"× "})[status]+value;
+    });
   }
-  checks.forEach(([key,value,status],i)=>{
-    list.children[i*2].textContent=key;
-    const v=list.children[i*2+1];v.dataset.level=status;
-    v.textContent=({ok:"✓ ",warn:"! ",bad:"× "})[status]+value;
-  });
 }
 function raceReview(s){
   const key=JSON.stringify([s.photos,s.tips]);

@@ -10,6 +10,7 @@ import time
 import cv2
 import numpy as np
 
+from jetbot_nstru.app.page import replace_required
 from jetbot_nstru.app.core import CameraRate, Context
 from jetbot_nstru.app.studio import Workshop, ManualPanel, Tuning, studio_page
 from jetbot_nstru.app.live import live_routes
@@ -141,7 +142,8 @@ class DemoRace(RacePanel):
     title = "แข่งจำลอง"
     simulator = studio = True
     practices = RacePanel.practices + ("nstru", "route", "calibrate")
-    controls = RacePanel.controls.replace('</select>', '<option value="nstru">ซ้อมสนาม NSTRU</option><option value="calibrate">สอบเทียบมอเตอร์</option><option value="route">เส้นทางวิทยากร</option></select>', 1)
+    controls = replace_required(RacePanel.controls,
+        ('</select>', '<option value="nstru">ซ้อมสนาม NSTRU</option><option value="calibrate">สอบเทียบมอเตอร์</option><option value="route">เส้นทางวิทยากร</option></select>', 1))
 
     def _snapshot(self):
         state = super()._snapshot()
@@ -175,7 +177,7 @@ class DriveTimeline:
 
 
 def serve(directory, launch=False, port=18080, camera_ms=50, processing_ms=0):
-    title = "DEMO · สนามจำลอง · บันทึกชั่วคราว"
+    title = "ทดลอง สนามจำลอง (บันทึกชั่วคราว)"
     ctx = Context({}, save=lambda **data: ctx.params.update(data), battery=lambda: 12.1)
     teacher = Teacher(ctx, directory, demo=True)
     panels = [ManualPanel(ctx), TrimPanel(ctx), LinePanel(ctx), Tuning(ctx), teacher,

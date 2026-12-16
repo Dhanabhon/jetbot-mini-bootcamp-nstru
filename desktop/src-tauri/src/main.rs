@@ -351,9 +351,13 @@ async fn demo(app: tauri::AppHandle) -> Result<(), String> {
     show_panel(app, DEMO, "demo-local", false)
 }
 
+fn write_csv(file: &mut impl std::io::Write, csv: &str) -> std::io::Result<()> {
+    file.write_all("\u{feff}".as_bytes())?;
+    file.write_all(csv.as_bytes())
+}
+
 #[tauri::command]
 fn export_csv(app: tauri::AppHandle, csv: String) -> Result<String, String> {
-    use std::io::Write;
     if csv.len() > 4096
         || !csv.starts_with("team,round,oled,wrong,lost,hit,park,dnf,signs,net")
         || csv.lines().skip(1).any(|row| {
@@ -377,7 +381,7 @@ fn export_csv(app: tauri::AppHandle, csv: String) -> Result<String, String> {
         .write(true)
         .open(&path)
         .map_err(|e| e.to_string())?;
-    file.write_all(csv.as_bytes()).map_err(|e| e.to_string())?;
+    write_csv(&mut file, &csv).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
 }
 
@@ -521,6 +525,13 @@ mod tests {
         worker.join().unwrap();
         result
     }
+    #[test]
+    fn excel_csv_has_one_utf8_bom() {
+        let mut bytes = Vec::new();
+        write_csv(&mut bytes, "team,round\r\n1,—").unwrap();
+        assert_eq!(bytes, "\u{feff}team,round\r\n1,—".as_bytes());
+    }
+
     #[test]
     fn discovery_checks_target_and_camera() {
         assert!(mock("ready", "JETBOT-01").is_ok());

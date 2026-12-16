@@ -16,6 +16,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { LockKeyhole, Minus, Square, X, Trophy } from "lucide-react";
 import { version } from "../src-tauri/tauri.conf.json";
+import { readStored } from "./storage";
 import { Scores } from "./Scores";
 import "./style.css";
 
@@ -28,7 +29,14 @@ type Robot = {
   nickname?: string;
 };
 const savedKey = "studio.team";
-type Profile = Robot & { nickname: string; auto: boolean; color: string };
+type Profile = Robot & { nickname: string; auto: boolean; color?: string };
+function isProfile(value: unknown): value is Profile {
+  const p = value as Profile;
+  return !!p && typeof p.deviceId === "string" && !!p.deviceId &&
+    typeof p.ssid === "string" && !!p.ssid && typeof p.nickname === "string" &&
+    typeof p.auto === "boolean" &&
+    (p.color === undefined || (typeof p.color === "string" && /^var\(--team-[1-8]\)$/.test(p.color)));
+}
 async function toggleFullscreen() {
   const current = getCurrentWindow();
   await current.setFullscreen(!(await current.isFullscreen()));
@@ -46,9 +54,8 @@ function Studio() {
     window.addEventListener("studio-request-exit", askExit);
     return () => window.removeEventListener("studio-request-exit", askExit);
   }, []);
-  const [profile, setProfile] = useState<Profile | null>(() =>
-    JSON.parse(localStorage.getItem(savedKey) || "null"),
-  );
+  const [stored] = useState(() => readStored<Profile | null>(savedKey, isProfile, null));
+  const [profile, setProfile] = useState(stored.value);
   const [nickname, setNickname] = useState(profile?.nickname || "");
   const [color, setColor] = useState(profile?.color || "var(--team-1)");
   const [instructor, openInstructor] = useState(false);
@@ -56,10 +63,17 @@ function Studio() {
   const [forget, setForget] = useState(false);
   const [auto, setAuto] = useState(profile?.auto ?? false);
   function save() {
-    if (!robot) return;
+    if (!robot || stored.blocked) return;
     const record = { ...robot, nickname: nickname.trim(), auto, color };
-    localStorage.setItem(savedKey, JSON.stringify(record));
+    try {
+      localStorage.setItem(savedKey, JSON.stringify(record));
+    } catch {
+      setFailed(true);
+      say("บันทึกข้อมูลรถไม่ได้ ตรวจพื้นที่ว่าง");
+      return;
+    }
     setProfile(record);
+    setFailed(false);
     say("จำรถบนเครื่องนี้แล้ว");
   }
   function reconnect() {
@@ -85,17 +99,21 @@ function Studio() {
   const [progress, setProgress] = useState("กำลังตรวจการเชื่อมต่อ");
   const [busy, setBusy] = useState(false);
   const [message, say] = useState("");
+  const [failed, setFailed] = useState(false);
   async function perform(
     task: () => Promise<void>,
     label = "กำลังเตรียมการเชื่อมต่อ",
+    opening = false,
   ) {
     setProgress(label);
     setBusy(true);
+    setFailed(false);
     say("");
     try {
       await task();
     } catch (e) {
-      setRobot(undefined);
+      if (!opening) setRobot(undefined);
+      setFailed(true);
       say(String(e));
     } finally {
       setBusy(false);
@@ -128,7 +146,7 @@ function Studio() {
   function launch(live: boolean) {
     return perform(async () => {
       await invoke("launch", { expected: selected, id: robot?.deviceId, live });
-    });
+    }, "กำลังเปิดหน้าต่าง", true);
   }
   return (
     <>
@@ -170,13 +188,13 @@ function Studio() {
           <section>
             {profile ? (
               <>
-                <h1 style={{ color: profile.color }}>
+                <h1 style={{ borderInlineStart: "6px solid " + (profile.color ?? "var(--team-1)"), paddingInlineStart: 12 }}>
                   {profile.nickname || profile.ssid}
                 </h1>
                 <p>
                   {profile.ssid} / ID {profile.deviceId.slice(0, 8)}
                 </p>
-                <button data-tip="เชื่อมต่อ Wi-Fi ของรถที่บันทึกไว้ แล้วตรวจรหัสเครื่อง" disabled={busy} onClick={reconnect}>
+                <button className={robot ? "alt" : ""} data-tip="เชื่อมต่อ Wi-Fi ของรถที่บันทึกไว้ แล้วตรวจรหัสเครื่อง" disabled={busy} onClick={reconnect}>
                   <Wifi /> เชื่อมต่อรถประจำทีม
                 </button>
                 <button data-tip="เลือกทีมใหม่โดยไม่เปลี่ยนเจ้าของรถ"
@@ -190,7 +208,7 @@ function Studio() {
                   <div className="confirm">
                     ลืมรถที่จำไว้บนเครื่องนี้? สิทธิ์ควบคุมบนรถยังอยู่
                     <div className="tools">
-                      <button data-tip="กลับไปใช้รถประจำทีมเดิม" onClick={() => setForget(false)}>ยกเลิก</button>
+                      <button className="alt" data-tip="กลับไปใช้รถประจำทีมเดิม" onClick={() => setForget(false)}>ยกเลิก</button>
                       <button data-tip="ลบข้อมูลรถบนคอมเครื่องนี้เท่านั้น"
                         className="danger"
                         onClick={() => {
@@ -226,7 +244,7 @@ function Studio() {
             )}
             <button data-tip="ฝึกขับและสอน AI บนคอมโดยไม่ต้องเปิดรถ"
               className="alt"
-              onClick={() => perform(() => invoke<void>("demo"))}
+              onClick={() => perform(() => invoke<void>("demo"), "กำลังเปิดสนามจำลอง", true)}
               disabled={busy}
             >
               <MonitorPlay /> เปิดสนามจำลอง
@@ -294,45 +312,48 @@ function Studio() {
                 >
                   <MonitorPlay /> เปิดจอผู้ชม
                 </button>
-                <label>
-                  ชื่อเล่นรถบนเครื่องนี้
-                  <input data-tip="ตั้งชื่อที่จำง่ายบนคอมเครื่องนี้"
-                    placeholder="เช่น สายฟ้า"
-                    value={nickname}
-                    maxLength={24}
-                    onChange={(e) => setNickname(e.target.value)}
-                  />
-                </label>
-                <div className="colors">
-                  {[
-                    "var(--team-1)",
-                    "var(--team-2)",
-                    "var(--team-3)",
-                    "var(--team-4)",
-                    "var(--team-5)",
-                    "var(--team-6)",
-                    "var(--team-7)",
-                    "var(--team-8)",
-                  ].map((c, i) => (
-                    <button data-tip="เลือกสีประจำทีมบนคอมเครื่องนี้"
-                      key={c}
-                      aria-label={"สี " + (i + 1)}
-                      aria-pressed={color === c}
-                      style={{ background: c }}
-                      onClick={() => setColor(c)}
+                <details className="settings">
+                  <summary>ตั้งค่ารถคันนี้</summary>
+                  <label>
+                    ชื่อเล่นรถบนเครื่องนี้
+                    <input data-tip="ตั้งชื่อที่จำง่ายบนคอมเครื่องนี้"
+                      placeholder="เช่น สายฟ้า"
+                      value={nickname}
+                      maxLength={24}
+                      onChange={(e) => setNickname(e.target.value)}
                     />
-                  ))}
-                </div>
-                <button data-tip="ให้แอปเชื่อม Wi-Fi ของทีมอัตโนมัติเมื่อเปิด"
-                  aria-pressed={auto}
-                  className="alt"
-                  onClick={() => setAuto(!auto)}
-                >
-                  {auto ? "✓" : "○"} ต่อ Wi-Fi รถเมื่อเปิดแอป
-                </button>
-                <button data-tip="บันทึกชื่อ สี และการเชื่อมต่อของรถบนเครื่องนี้" className="alt" disabled={busy} onClick={save}>
-                  จำรถและบันทึก
-                </button>
+                  </label>
+                  <div className="colors">
+                    {[
+                      "var(--team-1)",
+                      "var(--team-2)",
+                      "var(--team-3)",
+                      "var(--team-4)",
+                      "var(--team-5)",
+                      "var(--team-6)",
+                      "var(--team-7)",
+                      "var(--team-8)",
+                    ].map((c, i) => (
+                      <button data-tip="เลือกสีประจำทีมบนคอมเครื่องนี้"
+                        key={c}
+                        aria-label={"สี " + (i + 1)}
+                        aria-pressed={color === c}
+                        style={{ background: c, color: "var(--paper)" }}
+                        onClick={() => setColor(c)}
+                      >{i + 1}</button>
+                    ))}
+                  </div>
+                  <button data-tip="ให้แอปเชื่อม Wi-Fi ของทีมอัตโนมัติเมื่อเปิด"
+                    aria-pressed={auto}
+                    className="alt"
+                    onClick={() => setAuto(!auto)}
+                  >
+                    {auto ? "✓" : "○"} ต่อ Wi-Fi รถเมื่อเปิดแอป
+                  </button>
+                  <button data-tip="บันทึกชื่อ สี และการเชื่อมต่อของรถบนเครื่องนี้" className="alt" disabled={busy || stored.blocked} onClick={save}>
+                    จำรถและบันทึก
+                  </button>
+                </details>
               </>
             ) : (
               <>
@@ -342,7 +363,7 @@ function Studio() {
                   แล้วตรวจว่าได้รถถูกคัน
                 </p>
                 <button data-tip="ตรวจว่าต่อรถถูกคันและกล้องพร้อม"
-                  className={selected ? "" : "alt"}
+                  className={selected && !profile ? "" : "alt"}
                   disabled={busy}
                   onClick={inspect}
                 >
@@ -351,7 +372,8 @@ function Studio() {
                 </button>
               </>
             )}
-            <div role="status">
+            {stored.warning && <p role="alert">{stored.warning}</p>}
+            <div role="status" className={failed ? "bad" : ""}>
               {busy ? (
                 <>
                   <LoaderCircle className="spin" /> {progress}

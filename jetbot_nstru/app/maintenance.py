@@ -123,7 +123,7 @@ class MaintenancePanel(Panel):
 <style>
 /* Hallmark · checked: 2026-12-14 · genre: modern-minimal · shape: app screen · built: the project */
 /* Status stays beside the camera. Disruptive actions require the board button. */
-:root{--maint-shade:rgb(3 10 20 / 78%);--maint-alert:#ff8893;--maint-ok:#67e698;--maint-wait:#ffd077}
+:root{--maint-shade:rgb(3 10 20 / 78%);--maint-alert:var(--bad-text);--maint-ok:#67e698;--maint-wait:var(--warning)}
 #maint_status{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:0;font-size:15px}
 #maint_status dt{color:var(--muted)}
 #maint_status dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
@@ -156,7 +156,7 @@ section[data-panel=maintenance] .row2{grid-template-columns:repeat(auto-fit,minm
 <div id="maint_sound">
 <p id="maint_sound_status" data-icon="?" role="status">Buzzer ยังไม่ทดสอบ</p>
 <button id="maint_beep">ทดสอบเสียง</button>
-<div id="maint_answer" hidden><button id="maint_heard" class="go">ได้ยิน</button>
+<div id="maint_answer" hidden><button id="maint_heard">ได้ยิน</button>
 <button id="maint_silent">ไม่ได้ยิน</button></div></div>
 <div class="row2">
 <button disabled data-maint="studio">รีสตาร์ต Studio</button>
@@ -244,7 +244,7 @@ panels.maintenance={show(s){
   $("maint_action").textContent=s.pending?"กดปล่อย KEY1 บนรถเพื่อยืนยันภายใน "+s.seconds+" วินาที":s.message;
   if(s.pending){
     waiting=true;ok.hidden=true;
-    detail.textContent=$("maint_action").textContent;
+    feedback(detail, $("maint_action").textContent);
   }else if(waiting&&!sending){dlg.close();waiting=false;}
 }};
 panels.maintenance.offline=()=>{
@@ -256,21 +256,21 @@ panels.maintenance.offline=()=>{
 for(const b of buttons)b.onclick=()=>{
   target=b.dataset.maint;
   $("maint_title").textContent=b.textContent+" "+robot+"?";
-  detail.textContent="การเชื่อมต่อจะขาดชั่วคราว ค่าที่ยังไม่ได้บันทึกจะหาย กรุณาตรวจหมายเลขรถก่อนยืนยัน";
+  feedback(detail, "การเชื่อมต่อจะขาดชั่วคราว ค่าที่ยังไม่ได้บันทึกจะหาย กรุณาตรวจหมายเลขรถก่อนยืนยัน");
   ok.hidden=false;dlg.showModal();cancel.focus();
 };
 ok.onclick=async()=>{
   if(sending)return;
   sending=true;ok.disabled=true;cancel.disabled=true;
   try{const s=await post("/maintenance/request",{target});panels.maintenance.show(s);cancel.focus();}
-  catch(e){waiting=true;detail.textContent=e.message;}
+  catch(e){waiting=true;feedback(detail, e.message, true);}
   finally{sending=false;ok.disabled=false;cancel.disabled=false;cancel.focus();}
 };
 async function dismiss(){
   if(sending)return;
   if(!waiting){dlg.close();return;}
   try{await post("/maintenance/cancel");waiting=false;dlg.close();}
-  catch(e){detail.textContent="ยืนยันการยกเลิกไม่ได้ อย่ากด KEY1 รอให้คำขอหมดเวลา";}
+  catch(e){feedback(detail, "ยืนยันการยกเลิกไม่ได้ อย่ากด KEY1 รอให้คำขอหมดเวลา", true);}
 }
 new MutationObserver(()=>{
   if(dlg.open && dlg.closest("section").hidden)dlg.close();

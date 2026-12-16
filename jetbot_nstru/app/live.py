@@ -10,12 +10,14 @@ import html
 import json
 import socket
 
+from .page import replace_required
+
 LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TITLE · Live</title>
 <style>
-  :root { --bg:#ecf1ea; --card:#fbfcf9; --edge:#d9e2d6; --ink:#16261d; --muted:#5d6e63; --accent:#1f7a4d;
-          --accent-soft:#dcebe0; --warn:#b54434; --oled:#0d1618; --oled-ink:#9be6f2; --oled-dim:#55787f;
+  :root { --bg:#ecf1ea; --card:#fbfcf9; --edge:#d9e2d6; --ink:#16261d; --muted:#5d6e63; --accent:#17633e;
+          --accent-soft:#dcebe0; --warn:#963426; --oled:#0d1618; --oled-ink:#9be6f2; --oled-dim:#7fa3aa;
           --font:"Sarabun","Noto Sans Thai","IBM Plex Sans Thai","Leelawadee UI","Thonburi",system-ui,sans-serif;
           --mono:"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace; }
   * { box-sizing:border-box; }
@@ -36,7 +38,7 @@ LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
   @media (max-width:900px) { .wrap { grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "cam" "oled" "net" "bar"; } }
   header { grid-area:head; }
   .pill { display:inline-flex; align-items:center; gap:8px; padding:4px 12px; border-radius:999px;
-          background:var(--accent-soft); color:var(--accent); font-size:13px; font-weight:700; letter-spacing:.08em; }
+          background:var(--accent-soft); color:var(--accent); font-size:14px; font-weight:700; letter-spacing:.08em; }
   .pill i { width:8px; height:8px; border-radius:50%; background:var(--accent); animation:pulse 1.6s ease-in-out infinite; }
   body.offline .pill { background:#f4dcd6; color:var(--warn); } body.offline .pill i { background:var(--warn); animation:none; }
   @keyframes pulse { 50% { opacity:.25; } }
@@ -46,16 +48,16 @@ LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
   .card { background:var(--card); border:1px solid var(--edge); border-radius:16px; padding:clamp(14px,1.4vw,22px);
           display:grid; gap:12px; align-content:start; min-width:0; }
   .card h2 { margin:0; font-size:15px; display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
-  .card h2 small { color:var(--muted); font-weight:400; font-size:12px; text-align:right; }
+  .card h2 small { color:var(--muted); font-weight:400; font-size:14px; text-align:right; }
   .cam { grid-area:cam; }
   .cam img { width:100%; aspect-ratio:4/3; object-fit:contain; border-radius:10px; background:#cfd7cc; display:block; }
   .oled { grid-area:oled; }
   .bezel { background:var(--oled); border-radius:14px; padding:14px 18px; font-family:var(--mono); color:var(--oled-ink);
            box-shadow:inset 0 0 0 3px #22333a, 0 8px 18px -10px rgba(13,22,24,.6); }
-  .bezel .tag, .bezel .clock { color:var(--oled-dim); font-size:12px; letter-spacing:.06em; }
+  .bezel .tag, .bezel .clock { color:var(--oled-dim); font-size:14px; letter-spacing:.06em; }
   .bezel strong { display:block; margin:6px 0; font-size:clamp(28px,3vw,46px); font-weight:700; line-height:1.1;
                   overflow-wrap:anywhere; text-shadow:0 0 12px rgba(155,230,242,.35); }
-  ol.events { margin:0; padding:0; list-style:none; font:12px/1.6 var(--mono); color:var(--muted); }
+  ol.events { margin:0; padding:0; list-style:none; font:14px/1.6 var(--mono); color:var(--muted); }
   ol.events li:last-child { color:var(--ink); font-weight:700; }
   .net { grid-area:net; }
   .rows { display:grid; grid-template-columns:1fr auto; margin:0; font-variant-numeric:tabular-nums; }
@@ -69,7 +71,7 @@ LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
   #status { margin:0; font-size:clamp(18px,1.7vw,26px); font-weight:700; }
   body.offline #status { color:var(--warn); }
   .chips { display:flex; flex-wrap:wrap; gap:8px; }
-  .chips span { border:1px solid var(--edge); border-radius:999px; padding:5px 12px; font-size:13px; background:#fff;
+  .chips span { border:1px solid var(--edge); border-radius:999px; padding:5px 12px; font-size:14px; background:#fff;
                 font-variant-numeric:tabular-nums; }
   .chips .off { color:var(--warn); border-color:#e7b9af; }
 </style>
@@ -111,6 +113,10 @@ LIVE_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
 const $ = id => document.getElementById(id);
 const SIGN = {LEFT: "เลี้ยวซ้าย", RIGHT: "เลี้ยวขวา", STRAIGHT: "ตรงไป", STOP: "หยุด", PARKING: "จอด"};
 const STEP = {
+  FOLLOW:"ตามเส้น", SEARCH:"ค้นหาเส้น", ALIGN:"จัดแนวรถ", THINK:"หยุดตัดสินใจ",
+  PARK_OFFSET:"ขยับเข้าจอด", FAILED:"หยุดตรวจเส้นทาง", FINISH:"จบภารกิจ", GO:"ออกตัว",
+  START:"เริ่ม", STALL:"ล้อติด", SIGN:"ป้าย", SKIP:"ข้าม", EXPIRED:"หมดอายุ", READ:"อ่านป้าย",
+  ROUTE:"เส้นทาง", LOST:"หลุดเส้น", WAIT:"รอ", GREEN:"จุดเขียว", PAUSE:"พัก", RESUME:"วิ่งต่อ",
   CROSS: "ถึงสี่เหลี่ยมเขียว → วิ่งข้ามจุดตัด", TURN_LEFT: "เลี้ยวซ้ายที่จุดตัด", TURN_RIGHT: "เลี้ยวขวาที่จุดตัด",
   STOP_WAIT: "หยุดนิ่ง 3 วินาทีที่ป้าย STOP", PARK_APPROACH: "เข้าจอดที่ PARKING", DONE: "จอดแล้ว จบภารกิจ",
 };
@@ -118,9 +124,12 @@ let unscored = false;
 let base = 0, baseAt = 0, shown = 0, running = false, bonus = 0, offline = false;
 let last = {signs: 0, stops: 0, parked: false};
 
+function localized(text) {
+  return text.replace(/\\b[A-Z_]+\\b/g, key => STEP[key] || SIGN[key] || key);
+}
 function describe(m) {
   if (!m) return "โปรแกรมนี้ไม่มีแท็บภารกิจ เปิด jetbot_app.py หรือ 07_race_runner.py";
-  if (!m.running) return m.message || "รอ Start ที่แท็บ 6–7 ภารกิจ";
+  if (!m.running) return localized(m.message || "") || "รอ Start ที่แท็บ 6–7 ภารกิจ";
   if (m.mode === "FOLLOW")
     return m.pending ? "อ่านป้าย" + (SIGN[m.pending] || m.pending) + "ล่วงหน้า → รอสี่เหลี่ยมเขียวแล้วทำตามป้าย"
                      : "เดินตามเส้นดำ มองหาป้ายข้างหน้า";
@@ -131,7 +140,7 @@ function flash(id, on) { $(id).classList.toggle("hit", on); $(id.replace("l_", "
 
 function render(s) {
   $("tab").textContent = "แท็บที่เปิด: " + s.active;
-  $("oled").textContent = s.oled || "—";
+  $("oled").textContent = localized(s.oled || "") || "—";
   $("c_batt").textContent = s.battery == null ? "แบต —" : "แบต " + s.battery.toFixed(2) + " V";
   const keyRun = !s.connected && s.mission && s.mission.running;  // only a KEY1 run drives with no control page
   $("c_conn").textContent = s.connected ? "หน้าควบคุมเปิดอยู่" : keyRun ? "วิ่งด้วยปุ่ม KEY1" : "หน้าควบคุมปิด รถไม่วิ่ง";
@@ -139,11 +148,11 @@ function render(s) {
   const m = s.mission;
   $("status").textContent = describe(m);
   if (!m) { $("c_mode").textContent = "ไม่มีภารกิจ"; return; }
-  $("c_mode").textContent = (m.watch_only ? "ดูอย่างเดียว (มอเตอร์ไม่หมุน)" : "วิ่งจริง") + " · " + m.mode;
+  $("c_mode").textContent = (m.watch_only ? "ดูอย่างเดียว (มอเตอร์ไม่หมุน)" : "วิ่งจริง") + " · " + (STEP[m.mode] || m.mode);
   $("c_limit").hidden=!!m.classroom;
   const names={LEFT:"ซ้าย",RIGHT:"ขวา",PARKING:"เข้าจอด",STOP:"หยุดแล้วตรง"};
   $("c_progress").textContent=m.classroom?
-    "คำสั่งที่แยก "+(m.junctions.map((x,i)=>(i+1)+" "+(names[x]||x)).join(" / ")||"รอแยกแรก")+
+    "คำสั่งที่แยก "+(m.junctions.map((x,i)=>(i+1)+" "+(names[x]||SIGN[x]||x)).join(" / ")||"รอแยกแรก")+
     "   วางใหม่ "+m.replacements+" ครั้ง"+(m.mode==="DONE"?"   จอดแล้ว":""):"";
   if (m.running && !running) shown = 0;  // a new run
   running = m.running;
@@ -160,7 +169,7 @@ function render(s) {
   flash("l_signs", b.signs > last.signs); flash("l_stop", b.stops > last.stops); flash("l_park", b.parked && !last.parked);
   last = b;
   $("events").replaceChildren(...m.events.slice(-5).map(e => {
-    const li = document.createElement("li"); li.textContent = e; return li;
+    const li = document.createElement("li"); li.textContent = localized(e); return li;
   }));
 }
 
@@ -196,7 +205,7 @@ requestAnimationFrame(tick);
 
 def build_live_page(title, robot_name):
     """The /live page as bytes, with the program title and robot name filled in."""
-    return LIVE_PAGE.replace("TITLE", html.escape(title)).replace("ROBOT", html.escape(robot_name)).encode("utf-8")
+    return replace_required(LIVE_PAGE, ("TITLE", html.escape(title)), ("ROBOT", html.escape(robot_name))).encode("utf-8")
 
 
 def live_routes(app, title, robot_name=None):
@@ -204,14 +213,14 @@ def live_routes(app, title, robot_name=None):
     page = build_live_page(title, robot_name or socket.gethostname())
 
     if getattr(app, "studio", False):
-        text = page.decode().replace("≤ 90 วิ / รอบ", "ไม่จำกัดเวลารอบ")
-        text = text.replace("รอ Start ที่แท็บ 6–7 ภารกิจ", "รอเริ่มภารกิจ")
-        text = text.replace("2 * b.signs + 2 * b.stops + ", "")
-        text = text.replace('b.signs ? "−2 × " + b.signs : "0"', "String(b.signs)")
-        text = text.replace('b.stops ? "−" + 2 * b.stops : "0"', "String(b.stops)")
+        text = replace_required(page.decode(), ("≤ 90 วิ / รอบ", "ไม่จำกัดเวลารอบ"))
+        text = replace_required(text, ("รอ Start ที่แท็บ 6–7 ภารกิจ", "รอเริ่มภารกิจ"))
+        text = replace_required(text, ("(m.classroom ? 0 : 2 * b.signs + 2 * b.stops) + ", ""))
+        text = replace_required(text, ('b.signs ? "−2 × " + b.signs : "0"', "String(b.signs)"))
+        text = replace_required(text, ('b.stops ? "−" + 2 * b.stops : "0"', "String(b.stops)"))
         if robot_name == "DEMO":
-            text = text.replace("IMX219 · ภาพจริง · สิ่งที่โค้ดเห็น", "ภาพสนามจำลอง")
-            text = text.replace("วิ่งจริง", "จำลอง").replace("มุมกล้องของหุ่นยนต์", "กล้องจำลอง")
+            text = replace_required(text, ("IMX219 · ภาพจริง · สิ่งที่โค้ดเห็น", "ภาพสนามจำลอง"))
+            text = replace_required(text, ("วิ่งจริง", "จำลอง"), ("มุมกล้องของหุ่นยนต์", "กล้องจำลอง"))
         page = text.encode()
 
     def on_get(path):

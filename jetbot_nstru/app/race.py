@@ -6,6 +6,7 @@ keeps its time on the OLED until that hold, so a stray press cannot wipe it. No 
 a KEY1 run the same way. A KEY1 run keeps going when the browser loses the robot; Stop / Space on the page
 still ends it. A run started with the page's Start button behaves like the mission tab.
 """
+from .page import replace_required
 from .line import LinePanel
 from .race_support import Marker
 from .mission import LOG_PATH, LOST_LINE_STOP, MissionPanel, bonus_parts
@@ -76,10 +77,9 @@ class RacePanel(MissionPanel):
     title = "แข่ง (KEY1)"
     time_limit = None  # rules: no time limit; a stuck robot is re-placed or the judge ends the run
     bonus_rule = staticmethod(parking_bonus)
-    controls = MissionPanel.controls.replace(
-        "<h2>วิ่งภารกิจเต็ม (Module 6–7)</h2>",
-        '<h2>วันแข่ง: KEY1 เริ่มจับเวลา · กดอีกครั้งหยุดรถเพื่อวางใหม่ (เวลาเดินต่อ) · กดค้าง 2 วินาทีล้างเวลา</h2>\n'
-        '<p class="hint" id="mission_key" aria-live="polite"></p>')
+    controls = replace_required(MissionPanel.controls,
+        ("<h2>วิ่งภารกิจเต็ม (Module 6–7)</h2>", '<h2>วันแข่ง: KEY1 เริ่มจับเวลา · กดอีกครั้งหยุดรถเพื่อวางใหม่ (เวลาเดินต่อ) · กดค้าง 2 วินาทีล้างเวลา</h2>\n'
+        '<p class="hint" id="mission_key" aria-live="polite"></p>'))
     script = MissionPanel.script + """
 const missionShow = panels.mission.show;
 panels.mission.show = s => { missionShow(s); $("mission_key").textContent = s.key; };

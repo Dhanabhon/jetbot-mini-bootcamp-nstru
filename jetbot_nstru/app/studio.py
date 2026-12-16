@@ -3,7 +3,8 @@ import secrets
 import threading
 import time
 
-from .core import App, build_page
+from .page import replace_required
+from .core import App, build_page, PAGE_HIDE
 from .manual import ManualPanel
 from .race_support import readiness
 from .maintenance import MaintenancePanel
@@ -11,6 +12,9 @@ from .pid import PidPanel, update_settings
 from .classroom import Classroom
 from .teacher import Teacher
 from .race import KeyPresses, LinePanel, RacePanel as BaseRacePanel, TrimPanel
+
+
+VERSION = "0.5.0-beta.14"
 
 
 class Tuning(PidPanel):
@@ -25,11 +29,15 @@ class Tuning(PidPanel):
     controls = """
 <div class="presets"><button id="slow">มือใหม่</button><button id="medium">สมดุล</button>
 <button id="fast">เร็ว</button></div>
-""" + PidPanel.controls.replace('max="0.8"', 'max="1"').replace(
-        "ความเร็วทางตรง", "เพดานกำลัง · 0.35 = 35%").replace("จูน PID (Module 4)", "วิ่งตามเส้น").replace(
-        "Kp: เลี้ยวแรงตาม error", "ความไวในการเลี้ยว · Kp").replace("Kd: ลดการส่าย", "ลดอาการส่าย · Kd") + """
+""" + replace_required(PidPanel.controls,
+    ('max="0.8"', 'max="1"'),
+    ("ความเร็วทางตรง", "เพดานกำลัง · 0.35 = 35%"),
+    ("จูน PID (Module 4)", "วิ่งตามเส้น"),
+    ("Kp: เลี้ยวแรงตาม error", "ความไวในการเลี้ยว · Kp"),
+    ("Kd: ลดการส่าย", "ลดอาการส่าย · Kd")) + """
 <h3>โรงรถ · บันทึกชุดการขับไว้ในเครื่องนี้</h3>
 <div class="row2"><button id="keep">จำค่าชุดนี้</button><button id="undo">ย้อนค่า</button></div>
+<p id="garage_status" role="status" class="hint" hidden></p>
 <div id="garage" class="presets"></div>
 """
     script = PidPanel.script + """
@@ -47,8 +55,39 @@ $("slow").onclick=()=>load({max_speed:.22,min_speed:.12,kp:.23,kd:.025});
 $("medium").onclick=()=>load({max_speed:.31,min_speed:.16,kp:.29,kd:.035});
 $("fast").onclick=()=>load({max_speed:.40,min_speed:.18,kp:.33,kd:.04});
 $("undo").onclick=()=>prior?load(prior):say("ยังไม่มีค่าก่อนหน้า");
-function garage(){
-  const sets=JSON.parse(localStorage.getItem(garageKey)||"[]");
+function garageNotice(text){
+  $("garage_status").hidden=false;
+  feedback($("garage_status"),text,true);
+}
+function validPreset(v){
+  const keys=["kp","kd","min_speed","max_speed"];
+  return v && Object.keys(v).length===keys.length && keys.every(k=>{
+    const el=$("pid_"+k);
+    return Number.isFinite(v[k]) && v[k]>=Number(el.min) && v[k]<=Number(el.max);
+  });
+}
+function readGarage(){
+  try{
+    const raw=localStorage.getItem(garageKey);
+    if(raw===null)return [];
+    let sets;
+    try{sets=JSON.parse(raw);}catch{}
+    if(Array.isArray(sets)&&sets.length<=3&&sets.every(validPreset))return sets;
+    let backup=garageKey+".backup";
+    for(let n=1; ; n++){
+      const old=localStorage.getItem(backup);
+      if(old===raw)break;
+      if(old===null){localStorage.setItem(backup,raw);break;}
+      backup=garageKey+".backup."+n;
+    }
+    garageNotice("เปิดชุดโรงรถเดิมไม่ได้ สำรองไว้ที่ "+backup+" ค่าบนรถยังเหมือนเดิม");
+  }catch{
+    $("keep").disabled=true;
+    garageNotice("อ่านหรือสำรองโรงรถไม่ได้ จึงระงับการบันทึกเพื่อเก็บข้อมูลเดิม");
+  }
+  return [];
+}
+function garage(sets){
   $("garage").replaceChildren();
   sets.forEach((v,i)=>{
     const b=document.createElement("button");
@@ -57,13 +96,16 @@ function garage(){
     b.onclick=()=>load(v);
     $("garage").append(b);
   });
-  return sets;
 }
 $("keep").onclick=()=>{
-  localStorage.setItem(garageKey,JSON.stringify([...garage(),settings()].slice(-3)));
-  garage();say("เก็บไว้ในโรงรถแล้ว · จำ 3 ชุดล่าสุด","ok");
+  const sets=readGarage();
+  if($("keep").disabled)return;
+  const next=[...sets,settings()].slice(-3);
+  try{localStorage.setItem(garageKey,JSON.stringify(next));}
+  catch{garageNotice("บันทึกชุดไม่ได้ ตรวจพื้นที่ว่างบนเครื่อง");return;}
+  garage(next);say("เก็บไว้ในโรงรถแล้ว · จำ 3 ชุดล่าสุด","ok");
 };
-garage();
+garage(readGarage());
 """
 
 
@@ -74,9 +116,10 @@ class RacePanel(BaseRacePanel):
     studio = True
     practices = BaseRacePanel.practices + ("calibrate", "route")
     key_fault = False
-    controls = BaseRacePanel.controls.replace(
-        'id="mission_start">Start', 'id="mission_start">เตรียมแข่ง')
-    controls = controls.replace("</select>", '<option value="calibrate">สอบเทียบมอเตอร์</option><option value="route">เส้นทางวิทยากร</option></select>', 1)
+    controls = replace_required(BaseRacePanel.controls,
+        ('id="mission_start">Start', 'id="mission_start">เตรียมแข่ง'))
+    controls = replace_required(controls,
+        ("</select>", '<option value="calibrate">สอบเทียบมอเตอร์</option><option value="route">เส้นทางวิทยากร</option></select>', 1))
     script = BaseRacePanel.script + """
 const showRace = panels.mission.show;
 panels.mission.show = s => {
@@ -312,10 +355,12 @@ class Controller:
                 if self.pending == token and now < self.request_until:
                     return {"pairCode": self.code}
                 raise ValueError("กดจับคู่แล้วตรวจเลขบนจอรถ")
+            if self.client != client and now < self.expires and path != "/halt":
+                if path in ("/ping", "/pair"):
+                    return {"controlBusy": True}
+                raise ValueError("มีหน้าควบคุมเปิดอยู่แล้ว")
             if path in ("/pair", "/transfer"):
                 return {"paired": True}
-            if self.client != client and now < self.expires and path != "/halt":
-                raise ValueError("มีหน้าควบคุมเปิดอยู่แล้ว")
             if self.transfer and path != "/ping":
                 self._cancel_transfer()
             if path == "/identify":
@@ -360,10 +405,9 @@ PANELS = [ManualPanel, TrimPanel, LinePanel, Tuning, Teacher, RacePanel, Mainten
 
 STYLE = """
 <style>
-:root{--on-color:#f3f7ff;--bg:#0a1627;--panel:#15273f;--text:#f3f7ff;--muted:#b7c9dd;--line:#304660;--accent:#60eac5;--ok:#60eac5;--bad:#c13246;--control:#c1d3ec;--track:#38516d;--outline:#829ab5}
 header,main{max-width:1240px;padding:20px 4vw}
 header{align-items:center}
-h1{color:var(--accent)}
+h1{color:var(--text)}
 main{padding-top:0;grid-template-columns:minmax(0,1.4fr) minmax(340px,1fr);gap:24px}
 img,section{border-radius:18px;border:1px solid var(--line);box-sizing:border-box}
 section{padding:20px}
@@ -372,7 +416,6 @@ body{font-size:16px}
 h1,h2{overflow-wrap:break-word;min-width:0}
 nav button{min-height:44px}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--text);outline-offset:3px}
-button:disabled{background:var(--line);color:var(--muted);cursor:not-allowed}
 #pad button[data-key]{font-size:16px}
 @media(hover:hover){button:enabled:hover{filter:brightness(1.12)}}
 @media(prefers-reduced-motion:reduce){button:active{transform:none}}
@@ -380,7 +423,6 @@ button:disabled{background:var(--line);color:var(--muted);cursor:not-allowed}
 nav{gap:8px;padding:8px 0;flex-wrap:wrap}
 nav button,button{border-radius:10px;padding:12px 16px}
 nav button{border-radius:10px}
-button{background:var(--control)}
 input{appearance:none}
 input[type=range]{height:8px;background:var(--track);border-radius:8px;margin:12px 0}
 input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--accent);width:20px;height:20px;border-radius:50%}
@@ -397,7 +439,7 @@ input[type=checkbox]:checked{background:var(--accent);box-shadow:inset 0 0 0 3px
 #matchCode:not([hidden]){display:block;margin:12px 0}
 #pairing [hidden]{display:none}
 #pairing{box-sizing:border-box;width:calc(100% - 32px)}
-@media(max-width:760px){main{grid-template-columns:1fr}}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
 </style>
 """
 
@@ -409,16 +451,26 @@ localStorage.setItem(storageKey,session._token);
 const expected=new URLSearchParams(location.hash.slice(1)).get("id");
 let allowed=false, waiting=false, changing=false, changeTimer;
 function connected(){
-  allowed=true;changing=false;waiting=false;
+  lastPing=performance.now();allowed=true;changing=false;waiting=false;
   $("pairing").hidden=true;$("identify").hidden=false;
   $("pairButton").disabled=false;ping();
+}
+function controlBusy(){
+  allowed=false;waiting=false;changing=false;clearTimeout(changeTimer);
+  document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+  $("connection").hidden=true;
+  $("pairing").hidden=false;$("identify").hidden=true;
+  $("pairTitle").textContent="มีหน้าควบคุมเปิดอยู่แล้ว";
+  feedback($("pairInfo"),"กลับไปใช้หน้าต่างเดิม หรือเปิดจอผู้ชม หากปิดหน้าต่างเดิมแล้วให้ลองอีกครั้ง");
+  $("pairButton").hidden=false;$("pairButton").disabled=false;$("pairButton").textContent="ลองอีกครั้ง";
+  $("transferButton").hidden=true;$("transferCancel").hidden=true;$("matchCode").hidden=true;
 }
 function otherOwner(message){
   allowed=false;waiting=false;changing=false;clearTimeout(changeTimer);
   document.querySelectorAll("dialog[open]").forEach(d=>d.close());
   $("pairing").hidden=false;$("identify").hidden=true;
   $("pairTitle").textContent="เปลี่ยนเครื่องควบคุม";
-  $("pairInfo").textContent=message||"รถจับคู่กับเครื่องอื่นแล้ว ดูกล้องได้ทันที หรือขอควบคุมเมื่อรถหยุดนิ่ง";
+  feedback($("pairInfo"), message||"รถจับคู่กับเครื่องอื่นแล้ว ดูกล้องได้ทันที หรือขอควบคุมเมื่อรถหยุดนิ่ง");
   $("pairButton").hidden=true;$("transferButton").hidden=false;
   $("transferCancel").hidden=true;$("matchCode").hidden=true;
 }
@@ -428,13 +480,13 @@ async function transfer(action){
     if(!changing)return;
     if(r.paired){connected();return;}
     $("matchCode").hidden=false;$("matchCode").textContent=r.code;
-    $("pairInfo").textContent="เทียบเลขกับจอรถ ถ้าตรงกันให้กด KEY1 ค้าง 3 วินาที เครื่องเดิมจะหมดสิทธิ์ควบคุม"+(r.held?" (กดแล้ว "+r.held+"/3 วินาที)":"")+" เหลือ "+r.seconds+" วินาที";
+    feedback($("pairInfo"), "เทียบเลขกับจอรถ ถ้าตรงกันให้กด KEY1 ค้าง 3 วินาที เครื่องเดิมจะหมดสิทธิ์ควบคุม"+(r.held?" (กดแล้ว "+r.held+"/3 วินาที)":"")+" เหลือ "+r.seconds+" วินาที");
     changeTimer=setTimeout(()=>transfer("poll"),450);
   }catch(e){if(changing)otherOwner(e.message);}
 }
 $("transferButton").onclick=()=>{
   changing=true;$("transferButton").hidden=true;$("transferCancel").hidden=false;
-  $("pairInfo").textContent="กำลังขอรหัสจากรถ…";transfer("request");
+  feedback($("pairInfo"), "กำลังขอรหัสจากรถ…");transfer("request");
 };
 $("transferCancel").onclick=async()=>{
   changing=false;clearTimeout(changeTimer);
@@ -446,18 +498,19 @@ $("transferCancel").onclick=async()=>{
 };
 async function verify(){
   if(expected && expected!==studioId){
-    $("pairInfo").textContent="หมายเลขรถไม่ตรง กรุณาปิดแล้วเชื่อมต่อใหม่";
+    feedback($("pairInfo"), "หมายเลขรถไม่ตรง กรุณาปิดแล้วเชื่อมต่อใหม่", true);
     $("pairButton").disabled=true;return;
   }
   try{
     const result=await post("/pair");
+    if(result.controlBusy){controlBusy();return;}
     if(result.otherOwner){otherOwner();return;}
     if(result.paired){connected();return;}
-    $("pairInfo").textContent="เทียบเลข "+result.pairCode+" บนจอรถ แล้วกด KEY1 หนึ่งครั้งภายใน 45 วินาที";
+    feedback($("pairInfo"), "เทียบเลข "+result.pairCode+" บนจอรถ แล้วกด KEY1 หนึ่งครั้งภายใน 45 วินาที");
     if(!waiting)waiting=Date.now();
     if(Date.now()-waiting<43500){setTimeout(verify,700);return;}
-    $("pairInfo").textContent="หมดเวลาแล้ว กดจับคู่ใหม่อีกครั้ง";
-  }catch(e){$("pairInfo").textContent=e.message;}
+    feedback($("pairInfo"), "หมดเวลาแล้ว กดจับคู่ใหม่อีกครั้ง", true);
+  }catch(e){feedback($("pairInfo"), e.message, true);}
   waiting=false;$("pairButton").disabled=false;
 }
 $("pairButton").onclick=()=>{$("pairButton").disabled=true;verify();};
@@ -474,46 +527,54 @@ def studio_page(title, panels, device_id, demo=False):
     from pathlib import Path
     from .hints import hints
     page = build_page(title, panels).decode()
-    page = page.replace("<header>", STYLE + "<header>")
-    page = page.replace("บันทึกลง my_params.json", "บันทึกชั่วคราว" if demo else "บันทึกลงรถ")
-    page = page.replace("max_speed: ", "").replace("min_speed: ", "")
-    page = page.replace("roi_top: ", "").replace("black_v_max: ", "")
-    page = page.replace("2 Trim", "ตั้งล้อ").replace("3 เส้นดำ", "มองเส้น").replace("5 ป้าย", "อ่านป้าย")
+    page = replace_required(page, ("<header>", STYLE + "<header>"))
+    names = {p.name for p in panels}
+    if names & {"pid", "line"}:
+        page = replace_required(page, ("บันทึกลง my_params.json", "บันทึกชั่วคราว" if demo else "บันทึกลงรถ"))
+    if "pid" in names:
+        page = replace_required(page, ("max_speed: ", ""), ("min_speed: ", ""))
+    if "line" in names:
+        page = replace_required(page, ("roi_top: ", ""), ("black_v_max: ", ""), ("3 เส้นดำ", "มองเส้น"))
+    if "trim" in names:
+        page = replace_required(page, ("2 Trim", "ตั้งล้อ"))
     prefix = "const studioId=" + json.dumps(device_id) + ";\n"
     if demo:
-        page = page.replace("<header>", """<header><button id="resetTrack" onclick="post('/reset-track')">วางรถใหม่</button>""")
-    if not demo:
-        page = page.replace('if (offline) { offline = false;', 'if (offline) { document.querySelector("main img").src="/stream"; offline = false;')
-        page = page.replace('post("/ping").then(r => {', 'post("/ping").then(r => { if(r.otherOwner){otherOwner("สิทธิ์ควบคุมย้ายไปเครื่องอื่นแล้ว คุณยังดูภาพจากรถได้");return;}')
-        page = page.replace("offline = true; say(", "offline = true; panels.maintenance?.offline(); say(")
+        page = replace_required(page,
+            ("<header>", """<header><button id="resetTrack" onclick="post('/reset-track')">วางรถใหม่</button>"""))
+    else:
+        page = replace_required(page,
+            ('if (!r.state || !r.active) return;', 'if(r.controlBusy){controlBusy();return;}if(r.otherOwner){otherOwner("สิทธิ์ควบคุมย้ายไปเครื่องอื่นแล้ว คุณยังดูภาพจากรถได้");return;}'
+                            'if (!r.state || !r.active) return;'))
         gate = """<div id="pairing"><h1 id="pairTitle">เชื่อมต่อรถประจำทีม</h1>
         <strong id="matchCode" hidden></strong><p id="pairInfo" role="status">กดจับคู่ แล้วตรวจเลขบน OLED ของรถ</p>
         <div id="pairActions"><button id="pairButton" class="go">จับคู่ด้วย KEY1</button>
         <button hidden id="transferButton" class="go">ขอเปลี่ยนเครื่องควบคุม</button>
         <button hidden id="transferCancel">ยกเลิกคำขอ</button>
         <a class="live" href="/live" target="_blank" rel="noopener">เปิดจอผู้ชม</a></div></div>"""
-        page = page.replace("<header>", gate + "<header><button hidden id='identify'>เรียกรถ</button>")
-        page = page.replace("JSON.stringify(body || {})", "JSON.stringify({...body,...session})")
-        start = page.index('window.addEventListener("pagehide"')
-        page = page[:start] + page[page.index("function ping()", start):]
-        page = page.replace('function ping() {', 'function ping() { if(!allowed)return;')
-        page = page.replace('setInterval(ping, 300);', AUTH + """
+        page = replace_required(page, ("<header>", gate + "<header><button hidden id='identify'>เรียกรถ</button>"))
+        page = replace_required(page, ("JSON.stringify(body || {})", "JSON.stringify({...body,...session})"))
+        page = replace_required(page, (PAGE_HIDE, ""))
+        page = replace_required(page, ('function ping() {', 'function ping() { if(!allowed)return;'))
+        page = replace_required(page,
+            ('setInterval(ping, 300);', AUTH + """
         setInterval(ping, 300);
         if (hadToken) verify();
-        """)
+        """))
         prefix += "const hadToken=!!localStorage.getItem('controller-'+studioId);\n"
-    page = page.replace("function activate(r) {", """function activate(r) {
+    page = replace_required(page,
+        ("function activate(r) {", """function activate(r) {
       if(r.active!=="mission" && $("drive_pass")){
         $("drive_pass").value="";$("drive_tools").open=false;$("drive_check").hidden=true;
-      }""")
-    page = page.replace("DEMO · ", "ทดลอง ").replace(" · บันทึกชั่วคราว", " (บันทึกชั่วคราว)")
-    page = page.replace("↑ W", "W เดินหน้า").replace("← A", "A ซ้าย").replace("D →", "D ขวา").replace("↓ S", "S ถอย")
-    page = page.replace("จอแสดงผล ↗", "จอผู้ชม")
-    page = page.replace("แท็บ 2–4", "หน้าตั้งล้อ มองเส้น และตามเส้น")
-    page = page.replace("วันแข่ง: KEY1 เริ่มจับเวลา · กดอีกครั้งหยุดรถเพื่อวางใหม่ (เวลาเดินต่อ) · กดค้าง 2 วินาทีล้างเวลา",
-                        "สนามจำลอง · กด Start เพื่อเริ่ม ล้างตัวเลือกดูอย่างเดียวเพื่อให้รถจำลองเคลื่อนที่" if demo else
-                        "กด KEY1 เพื่อเริ่มหรือพัก เวลายังเดินต่อเมื่อพัก กดค้าง 2 วินาทีเพื่อล้างเวลา")
+      }"""))
+    if "manual" in names:
+        page = replace_required(page, ("↑ W", "W เดินหน้า"), ("← A", "A ซ้าย"), ("D →", "D ขวา"), ("↓ S", "S ถอย"))
+    page = replace_required(page, ("จอแสดงผล ↗", "จอผู้ชม"))
+    page = replace_required(page, ("แท็บ 2–4", "หน้าตั้งล้อ มองเส้น และตามเส้น"))
+    page = replace_required(page,
+        ("วันแข่ง: KEY1 เริ่มจับเวลา · กดอีกครั้งหยุดรถเพื่อวางใหม่ (เวลาเดินต่อ) · กดค้าง 2 วินาทีล้างเวลา", "สนามจำลอง · กด Start เพื่อเริ่ม ล้างตัวเลือกดูอย่างเดียวเพื่อให้รถจำลองเคลื่อนที่" if demo else
+                        "กด KEY1 เพื่อเริ่มหรือพัก เวลายังเดินต่อเมื่อพัก กดค้าง 2 วินาทีเพื่อล้างเวลา"))
     if not demo:
-        page = page.replace('<p id="mission_task"', '<small>Robot 0.5.0 Beta 13</small><p id="mission_task"')
+        page = replace_required(page,
+            ('<p id="mission_task"', '<small>Robot {}</small><p id="mission_task"'.format(VERSION.replace("-beta.", " Beta "))))
     tooltip = (Path(__file__).resolve().parents[2] / "desktop/src/tooltip.js").read_text(encoding="utf-8")
-    return page.replace("<script>", "<script>" + prefix + hints(demo) + tooltip, 1).encode()
+    return replace_required(page, ("<script>", "<script>" + prefix + hints(demo) + tooltip, 1)).encode()

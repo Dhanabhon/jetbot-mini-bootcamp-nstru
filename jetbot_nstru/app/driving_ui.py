@@ -88,22 +88,22 @@ $("drive_reset").onclick=()=>$("drive_check").hidden=false;
 $("drive_cancel").onclick=()=>$("drive_check").hidden=true;
 $("drive_defaults").onclick=async()=>{
   $("drive_check").hidden=true;
-  if(await act("defaults",{confirm:true}))$("drive_feedback").textContent="คืนค่าแล้ว เลือกโมเดลใหม่ก่อนแข่ง";
+  if(await act("defaults",{confirm:true}))feedback($("drive_feedback"), "คืนค่าแล้ว เลือกโมเดลใหม่ก่อนแข่ง");
 };
 $("drive_enter").onclick=async()=>{
   const password=$("drive_pass").value;
   $("drive_pass").value="";
-  $("drive_feedback").textContent="";
+  feedback($("drive_feedback"), "");
   try{
     const s=await post("/mission/unlock",{password});
     lessonKey=s.lesson;
     if(active==="mission")show(s);
     $("drive_tools").open=false;
-  }catch(e){$("drive_feedback").textContent=e.message;}
+  }catch(e){feedback($("drive_feedback"), e.message, true);}
 };
 $("drive_pass").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("drive_enter").click();}};
 $("drive_exit").onclick=async()=>{
-  if(await act("lock")){lessonKey="";$("drive_feedback").textContent="";}
+  if(await act("lock")){lessonKey="";feedback($("drive_feedback"), "");}
 };
 const driveNames={LEFT:"ซ้าย",RIGHT:"ขวา",STRAIGHT:"ตรง",PARKING:"P จอด"};
 let routeDraft=null, driveBusy=false;

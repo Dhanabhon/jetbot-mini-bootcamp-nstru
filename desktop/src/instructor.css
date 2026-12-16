@@ -89,8 +89,8 @@
 .instructor .checks button:hover:not(:disabled) {
   background: var(--hover);
 }
-.instructor .review,
-.instructor [role="alert"] {
+.instructor [role="alert"] { color: var(--bad-text); }
+.instructor .review {
   color: var(--warning);
 }
 .instructor .checks .pass {

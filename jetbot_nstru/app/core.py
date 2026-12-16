@@ -10,6 +10,7 @@ panels.<name>), then add it to PANEL_TYPES in jetbot_nstru/app/__init__.py.
 Python 3.6 compatible (JetPack 4 on Jetson Nano).
 """
 import argparse
+import secrets
 import signal
 import sys
 import threading
@@ -21,8 +22,9 @@ from ..params import PARAMS_PATH, load_params, save_params
 from ..pid import MotorTrim
 from ..viz import MjpegServer
 from .live import live_routes
+from .page import replace_required
 
-HEARTBEAT_TIMEOUT = 1.5  # s without a request from the page before the motors stop
+HEARTBEAT_TIMEOUT = 1.5  # s without a confirmed round trip before page-controlled motors stop
 BATTERY_EVERY = 2.0  # s between battery reads; I2C is slow and the value changes slowly
 PID_DEFAULTS = {"kp": 0.6, "kd": 0.05, "max_speed": 0.45, "min_speed": 0.25}  # same as the Module 4 notebook
 CAMERA_HINT = ("กล้องอาจถูก notebook อื่นใช้อยู่: ใน Jupyter Lab เลือก Kernel > Shut Down All Kernels "
@@ -151,15 +153,39 @@ class App:
         self.ctx = ctx
         self._clock = clock
         self._last_seen = clock()
+        self._challenge = None
+        self._issued = 0.
         self._lock = threading.Lock()
+
+    def _heartbeat(self, ack, now):
+        # Only a fresh echo proves that a reply made it back to the operator.
+        # Keep an unanswered challenge for a retry, but never renew it on receipt.
+        expired = now - self._issued > HEARTBEAT_TIMEOUT
+        confirmed = self._challenge is not None and not expired and ack == self._challenge
+        if confirmed:
+            self._last_seen = now
+        if confirmed or expired or self._challenge is None:
+            self._issued = now
+            self._challenge = secrets.token_hex(16)
+        return self._challenge, confirmed
 
     def handle(self, path, data):
         """on_post hook for MjpegServer: /ping, /select, /halt, or /<panel>/<action>."""
         with self._lock:
-            self._last_seen = self._clock()
             active = self.active
+            now = self._clock()
+            stale = now - self._last_seen > HEARTBEAT_TIMEOUT
+            if path == "/ping":
+                challenge, confirmed = self._heartbeat(data.get("_ack"), now)
         if path == "/ping":
-            return self._reply(active)
+            # A delayed loop must not skip the stop when the first reply comes back.
+            panel = self.panels[active]
+            if stale and not panel.page_optional():
+                panel.halt("หยุดเพราะหน้าเว็บขาดการเชื่อมต่อ")
+            return dict(self._reply(active), challenge=challenge, confirmed=confirmed)
+        if stale and path in ("/manual/arm", "/manual/drive", "/pid/start", "/trim/run",
+                              "/mission/start", "/check/drive", "/maintenance/request"):
+            raise ValueError("รอการเชื่อมต่อกลับมาก่อนเริ่มใหม่")
         if path == "/select":
             name = data.get("panel")
             if name not in self.panels:
@@ -227,8 +253,9 @@ PAGE_HEAD = """<!doctype html><meta charset="utf-8">
 <style>
   /* Hallmark · checked: 2026-12-14 · genre: modern-minimal · shape: app screen · built: the project */
   /* Keep camera and controls visible together. */
-  :root { --button-ink:#101820; --on-color:#f3f7ff; --bg:#111; --panel:#1c1d1f; --line:#2c2e31; --text:#e8eff1; --muted:#9aa4a8; --accent:#ef9f27;
-          --ok:#97c459; --bad:#e24b4a; --blue:#2268b2; }
+  :root { --button-ink:#082838; --on-color:#f2f8ff; --bg:#0b1728; --panel:#15263c; --line:#36516b;
+          --text:#f2f8ff; --muted:#b9cce0; --accent:#62eac7; --ok:var(--accent); --bad:#b72f48;
+          --bad-text:#ff8690; --warning:#ffcd88; --outline:#587089; --track:#36516b; --disabled:#324156; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
   header { max-width:960px; margin:0 auto; padding:12px 16px 0; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
   header h1 { font-size:17px; margin:0; flex:1 1 auto; }
@@ -240,43 +267,68 @@ PAGE_HEAD = """<!doctype html><meta charset="utf-8">
   main { max-width:960px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns:minmax(0,3fr) minmax(240px,2fr); }
   @media (max-width:700px) { main { grid-template-columns:1fr; } }
   img { width:100%; height:auto; image-rendering:pixelated; border-radius:6px; background:var(--bg); }
-  .side { display:grid; gap:12px; align-content:start; }
-  section { background:var(--panel); color:var(--text); border-radius:6px; padding:16px; display:grid; gap:16px; align-content:start; }
+  .side { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-content:start; }
+  section { grid-template-columns:minmax(0,1fr); background:var(--panel); color:var(--text); border-radius:6px; padding:16px; display:grid; gap:16px; align-content:start; }
   section[hidden] { display:none; }
   h1,h2 { text-wrap:balance; } h2 { font-size:15px; margin:0; } h3 { font-size:14px; margin:0; color:var(--muted); font-weight:600; }
   label { display:grid; gap:4px; color:var(--muted); }
   label b { color:var(--text); font-variant-numeric:tabular-nums; }
   label.row { display:flex; gap:8px; align-items:center; }
+  input::placeholder { color:var(--muted); opacity:1; }
   input[type=range] { width:100%; accent-color:var(--accent); }
   input[type=number], input[type=text] { font:inherit; padding:8px; border-radius:6px; border:1px solid var(--line);
                                          background:var(--bg); color:var(--text); min-width:0; }
   .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  button { font:inherit; padding:12px; border:0; border-radius:6px; font-weight:600; cursor:pointer; color:var(--button-ink); background:var(--muted); }
+  button { font:inherit; padding:12px; border:1px solid var(--outline); border-radius:6px; font-weight:600; cursor:pointer; color:var(--text); background:transparent; }
   button:focus-visible, input:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
-  button:active { transform:translateY(1px); } button:disabled { background:var(--line);color:var(--muted);cursor:not-allowed; }
-  .go { background:var(--ok); } .halt { background:var(--bad); color:var(--on-color); } .save { background:var(--accent); }
-  .blue { background:var(--blue); color:var(--on-color); }
+  button:active { transform:translateY(1px); } button:disabled { opacity:1; background:var(--disabled);color:var(--text);cursor:not-allowed; }
+  .go { background:var(--ok); color:var(--button-ink); border-color:transparent; }
+  .halt { background:var(--bad); color:var(--on-color); border-color:transparent; }
+  .station { min-width:0; position:sticky; top:0; align-self:start; background:var(--bg); padding-block:6px; z-index:2; }
+  #msg:empty { display:none; }
+  .station img { display:block; max-height:54vh; object-fit:contain; }
+  #connection { overflow-wrap:anywhere; color:var(--warning); padding:8px; border:2px solid; background:var(--panel); font-weight:600; }
+  @media(max-width:760px) {
+    .station img { max-height:28vh; }
+    html { scroll-padding-top:calc(28vh + 160px); }
+    .station:not(:has(#race_bar:not([hidden]))) { position:static; }
+    .station:has(#race_bar:not([hidden])) + .side { padding-bottom:16px; }
+  }
   .big { font-size:28px; font-weight:700; font-variant-numeric:tabular-nums; margin:0; }
   .hint { margin:0; color:var(--muted); font-size:13px; } .hint b { color:var(--text); }
   table { border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:13px; }
   td { padding:2px 8px 2px 0; color:var(--muted); } td b { color:var(--text); }
-  #msg { min-height:2.8em; margin:0; color:var(--muted); }
-  #msg.ok { color:var(--ok); } #msg.bad { color:var(--bad); }
+  #msg { overflow-wrap:anywhere; margin:0; color:var(--muted); }
+  #msg.ok { color:var(--ok); } #msg.bad, .bad { color:var(--bad-text); }
 </style>
+"""
+
+PAGE_HIDE = """window.addEventListener("pagehide", () =>  // keepalive lets the request finish after the tab closes
+  fetch("/halt", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"}, body: "{}"}));
 """
 
 PAGE_SCRIPT = """
 const panels = {};
 let active = "FIRST", lastMessage = "", offline = false;
 const $ = id => document.getElementById(id);
+function feedback(node, text, bad=false) {
+  node.classList.toggle("bad", bad);
+  node.textContent = text;
+}
 function say(text, cls) { const m = $("msg"); m.textContent = text; m.className = cls || ""; }
-async function post(path, body) {
-  const res = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.status);
+let moving = false, revision = 0, startPending = null;
+async function post(path, body, signal) {
+  const res = await fetch(path, {signal, method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+  const data = await res.json().catch(error => {
+    if (res.ok || signal?.aborted || !(error instanceof SyntaxError)) throw error;
+    return null;
+  });
+  if (!res.ok) throw new Error(data?.error || res.status);
   return data;
 }
 function show(s) {
+  revision++;
+  moving = !!(s.running || s.armed || s.paused || s.driving === true || s.moving);
   const p = panels[active];
   if (p && p.show) p.show(s);
   if (s.message === undefined) return;
@@ -287,8 +339,18 @@ function show(s) {
 function act(action, body) {
   const panel = panels[active];
   if (panel && panel.body) body = panel.body(body);
-  return post("/" + active + "/" + action, body).then(s => { show(s); return s; })
-    .catch(e => say("ส่งไม่สำเร็จ: " + e.message, "bad"));
+  const target = active;
+  const start = ["start","run","drive"].includes(action) ? {} : null;
+  if (start) { startPending = start; revision++; }
+  return post("/" + target + "/" + action, body).then(s => {
+    if (target === active && (!start || startPending === start)) show(s);
+    if (action === "stop" || (start && startPending === start)) startPending = null;
+    return s;
+  }).catch(e => {
+    // The robot may have started even if the response was lost.
+    if (start && startPending === start) { start.failed = true; revision++; }
+    say("ส่งไม่สำเร็จ: " + e.message, "bad");
+  });
 }
 function range(name, key) {  // wire <input id="name_key"> and its value label <b id="name_key_v">
   const el = $(name + "_" + key);
@@ -302,6 +364,11 @@ function setRange(name, key, value) {
 function activate(r) {
   if (r.active !== active) { lastMessage = ""; say(""); }
   active = r.active;
+  if ($("race_bar")) $("race_bar").hidden = active !== "mission";
+  const section = document.querySelector('section[data-panel="' + active + '"]');
+  const anchor = active === "mission" ? $("race_bar") :
+    section.querySelector("#pad, .row2:has(.go), #ai_toolbar, #maint_health") || section.querySelector("h2");
+  if (anchor && anchor.nextElementSibling !== $("connection")) anchor.after($("connection"), $("msg"));
   for (const s of document.querySelectorAll("section[data-panel]")) s.hidden = s.dataset.panel !== active;
   for (const t of document.querySelectorAll("nav button")) t.setAttribute("aria-selected", t.dataset.panel === active);
   $("batt").textContent = r.battery == null ? "" : "แบต " + r.battery.toFixed(2) + " V";
@@ -309,15 +376,62 @@ function activate(r) {
 }
 for (const t of document.querySelectorAll("nav button"))
   t.addEventListener("click", () => post("/select", {panel: t.dataset.panel}).then(activate).catch(e => say(e.message, "bad")));
-document.addEventListener("keydown", e => {  // Space stops the robot from any tab
-  if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); post("/halt").then(activate); }
+let stoppedBySpace = false;
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || $("pairing")?.hidden === false) return;
+  const {tagName, type} = e.target;
+  if (!(moving || startPending || offline) && !(e.repeat && stoppedBySpace) && (tagName === "TEXTAREA" || tagName === "SELECT" ||
+      (tagName === "INPUT" && type !== "range" && type !== "number"))) return;
+  e.preventDefault();
+  if (e.repeat && stoppedBySpace) return;
+  stoppedBySpace = true;
+  revision++;
+  startPending = {failed: true};
+  post("/halt").then(r => { startPending = null; activate(r); }).catch(e => say("ส่งคำสั่งหยุดไม่สำเร็จ " + e.message, "bad"));
 });
-document.addEventListener("keyup", e => { if (e.code === "Space") e.preventDefault(); });  // no button click on Space
-window.addEventListener("pagehide", () =>  // keepalive lets the request finish after the tab closes
-  fetch("/halt", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"}, body: "{}"}));
-function ping() {
-  post("/ping").then(r => { if (offline) { offline = false; say(""); } activate(r); })
-    .catch(() => { offline = true; say("ขาดการเชื่อมต่อกับหุ่นยนต์ รอสักครู่ หรือรันโปรแกรมใหม่", "bad"); });
+document.addEventListener("keyup", e => {
+  if (e.code === "Space" && stoppedBySpace) { e.preventDefault(); stoppedBySpace = false; }
+});
+window.addEventListener("blur", () => { stoppedBySpace = false; });
+// One request at a time. Even after a timeout the next tick is within 1.1 s.
+let pendingPing = null, lastPing = performance.now(), ack = null;
+""" + PAGE_HIDE + """function ping() {
+  if (!offline && performance.now() - lastPing >= 1500) {
+    offline = true;
+    $("connection").hidden = false;
+    panels.maintenance?.offline();
+  }
+  if (pendingPing) return;
+  const request = pendingPing = new AbortController();
+  const before = revision;
+  const timer = setTimeout(() => {
+    request.abort();
+    pendingPing = null;
+  }, 800);
+  let retry = false;
+  post("/ping", {_ack: ack}, request.signal).then(r => {
+    if (request.signal.aborted) return;
+    if (!r.state || !r.active) return;
+    retry = !r.confirmed && !!r.challenge && ack !== r.challenge;
+    ack = r.challenge;
+    if (retry) return;
+    lastPing = performance.now();
+    if (offline) {
+      offline = false;
+      $("connection").hidden = true;
+      document.querySelector("main img").src = "/stream";
+    }
+    if (before === revision) {
+      if (startPending?.failed || r.state.running || r.state.armed) startPending = null;
+      activate(r);
+    }
+  }).catch(() => { /* Show the banner only after the heartbeat grace period. */ })
+    .finally(() => {
+      clearTimeout(timer);
+      if (pendingPing !== request) return;
+      pendingPing = null;
+      if (retry) ping();
+    });
 }
 setInterval(ping, 300);
 """
@@ -334,12 +448,14 @@ def build_page(title, panels):
                        for i, p in enumerate(panels))
     body = ('<header><h1>{title}</h1><a class="live" href="/live" target="_blank" rel="noopener">จอแสดงผล ↗</a>'
             '<span id="batt"></span>{tabs}</header>'
-            '<main><img src="/stream" alt="ภาพจากกล้องของหุ่นยนต์ พร้อมสิ่งที่โค้ดเห็น">'
-            '<div class="side">{sections}<p id="msg" aria-live="polite"></p></div></main>').format(
+            '<main><div class="station"><img src="/stream" alt="ภาพจากกล้องของหุ่นยนต์ พร้อมสิ่งที่โค้ดเห็น">'
+            '<div id="connection" role="alert" hidden>ขาดการเชื่อมต่อ ตรวจว่ารถหยุดแล้วก่อนเข้าใกล้ '
+            'หากเริ่มแข่งด้วย KEY1 รถอาจยังวิ่งอยู่ ให้หยุดที่ตัวรถ</div>'
+            '<p id="msg" aria-live="polite"></p></div><div class="side">{sections}</div></main>').format(
         title=title, tabs=tabs, sections=sections)
-    script = PAGE_SCRIPT.replace('"FIRST"', '"{}"'.format(panels[0].name))
+    script = replace_required(PAGE_SCRIPT, ('"FIRST"', '"{}"'.format(panels[0].name)))
     script += "".join("{{\n{}\n}}\n".format(p.script) for p in panels) + "ping();\n"
-    return (PAGE_HEAD.replace("TITLE", title) + body + "<script>" + script + "</script>\n").encode("utf-8")
+    return (replace_required(PAGE_HEAD, ("TITLE", title)) + body + "<script>" + script + "</script>\n").encode("utf-8")
 
 
 def _exit_on_signal(signum, frame):
