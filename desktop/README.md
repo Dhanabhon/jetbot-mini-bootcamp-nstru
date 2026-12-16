@@ -8,12 +8,14 @@
 
 ชี้เมาส์ค้างหรือกด Tab ไปที่ปุ่มและช่องปรับค่าเพื่ออ่านคำแนะนำ กด Esc เพื่อซ่อน
 
+หลังอัปเกรดจาก 0.5 ข้อมูลที่ใช้งานจะอยู่ใน `~/jetbot-studio-1.0` บนรถ ตรวจว่าเห็น **Robot 1.0.0** ในหน้าแข่ง แล้วตรวจค่าจูนและจำนวนภาพใน **สอน AI** ก่อนลงสนาม ตัวติดตั้งจะแสดงตำแหน่งสำเนาสำรองในบรรทัด `Backup:` ก่อนรีบูต
+
 ## 1. ติดตั้งและเปิดแอปแบบออฟไลน์
 
 ดาวน์โหลดจาก [GitHub Releases](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v1.0.0) เลือกไฟล์ใน Assets ตามเครื่อง ปิด Studio รุ่นเดิมก่อนติดตั้ง ตรวจ SHA256SUMS ให้ตรงกับไฟล์ที่ดาวน์โหลดด้วย `Get-FileHash .\ชื่อไฟล์.exe` บน Windows หรือ `shasum -a 256 ชื่อไฟล์.pkg` บน Mac
 
-- **Windows 11 x64** ปิด JetBot Studio ทุกหน้าต่างก่อนอัปเดต ลงทับรุ่น 0.3, 0.4 หรือ 0.5 ได้ในบัญชีเดิมโดยไม่ต้องถอน เปิดแอปแล้วตรวจเลขรุ่นถัดจากชื่อ JetBot Studio ที่แถบด้านบน สำหรับติดตั้งครั้งแรกให้เปิดไฟล์ลงท้าย `Setup.exe` ในบัญชีที่จะใช้เรียน โปรแกรมติดตั้งใน LocalAppData และสร้างทางลัดบน Desktop กับ Start Menu ถอนผ่าน Installed apps ต้องมี WebView2 Runtime รุ่นทดลองยังไม่มีลายเซ็นผู้เผยแพร่ ให้เจ้าหน้าที่ตรวจนโยบายห้องคอมก่อนใช้งาน
-- **Mac Apple Silicon** เปิดไฟล์ `.pkg` เพื่อติดตั้งใน Applications หรือใช้ `.dmg` แล้วลากแอปไปที่ Applications รุ่นทดลองยังไม่มีใบรับรอง Developer ID และยังไม่ได้ผ่าน Apple notarization
+- **Windows 11 x64** ปิด JetBot Studio ทุกหน้าต่างก่อนอัปเดต ลงทับรุ่น 0.3, 0.4 หรือ 0.5 ได้ในบัญชีเดิมโดยไม่ต้องถอน เปิดแอปแล้วตรวจเลขรุ่นถัดจากชื่อ JetBot Studio ที่แถบด้านบน สำหรับติดตั้งครั้งแรกให้เปิดไฟล์ลงท้าย `Setup.exe` ในบัญชีที่จะใช้เรียน โปรแกรมติดตั้งใน LocalAppData และสร้างทางลัดบน Desktop กับ Start Menu ถอนผ่าน Installed apps ต้องมี WebView2 Runtime ตัวติดตั้ง 1.0.0 ยังไม่มีลายเซ็นผู้เผยแพร่ ให้เจ้าหน้าที่ตรวจนโยบายห้องคอมก่อนใช้งาน
+- **Mac Apple Silicon** เปิดไฟล์ `.pkg` เพื่อติดตั้งใน Applications หรือใช้ `.dmg` แล้วลากแอปไปที่ Applications ตัวติดตั้ง 1.0.0 ยังไม่มีใบรับรอง Developer ID และยังไม่ได้ผ่าน Apple notarization
 - **Windows แบบพกพา** แตก ZIP ทั้งโฟลเดอร์ เปิด JetBot-Studio.exe เก็บ WebView2Loader.dll กับโฟลเดอร์ demo-runtime ไว้ข้างตัวโปรแกรม
 - **JetBot** ใช้ [Universal r23 จากรุ่น 1.0.0](https://github.com/Dhanabhon/jetbot-mini-bootcamp-nstru/releases/tag/studio-v1.0.0) ตามข้อ 4
 
