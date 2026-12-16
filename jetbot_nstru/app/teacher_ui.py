@@ -13,7 +13,30 @@ CONTROLS = """
 .ai_page:not([hidden]){display:grid;gap:12px}
 .ai_page select,#ai_scene{color:var(--text);background:var(--bg);border:1px solid var(--outline);padding:8px;font:inherit;border-radius:8px;width:100%}
 #ai_gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-#ai_gallery button{padding:4px;font-size:14px}
+#ai_toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#ai_toolbar h2{margin:0}
+#ai_album_title{font-size:21px}
+#ai_library{padding:8px 14px;background:var(--bg);color:var(--accent);border:1px solid var(--accent)}
+#ai_album{box-sizing:border-box;width:min(900px,95vw);max-height:92vh;color:var(--text);background:var(--panel);border:1px solid var(--outline);border-radius:16px;padding:20px;overflow:auto}
+#ai_album::backdrop{background:var(--ai-dim)}
+#ai_filter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#ai_album #ai_filter button{padding:6px;background:var(--line);color:var(--text)}
+#ai_album #ai_filter button[aria-pressed=true]{background:var(--accent);color:var(--ai-ink)}
+#ai_filter span{display:block;font-size:14px;font-weight:400}
+#ai_album button{font:inherit;font-size:16px;min-height:40px;padding:8px 12px}
+#ai_album button:focus-visible,#ai_library:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#ai_album_top,#ai_album footer,#ai_page_nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#ai_album h2,#ai_album p{margin:0}
+#ai_album_body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:20px;margin:16px 0;align-items:start}
+#ai_album_body>div{display:grid;gap:12px;min-width:0}
+#ai_album #ai_gallery button{padding:3px;background:var(--bg);color:var(--text);font-size:14px;border:2px solid transparent;min-width:0}
+#ai_album #ai_gallery button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#ai_gallery img,#ai_original{width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--bg)}
+#ai_original{border-radius:10px}
+#ai_original[hidden],#ai_album_body[hidden],#ai_page_nav[hidden]{display:none}
+#ai_album footer{border-top:1px solid var(--line);padding-top:14px}
+#ai_album footer p{flex:1;min-width:150px}
+@media(max-width:680px){#ai_album_body{grid-template-columns:minmax(0,1fr)}#ai_album{padding:14px}}
 #ai_gallery img{display:block;border-radius:6px}
 #ai_graph{width:100%;height:96px;background:var(--bg);border-radius:8px}
 #ai_accuracy{stroke:var(--ok)}#ai_loss{stroke:var(--ai-loss)}
@@ -22,11 +45,13 @@ CONTROLS = """
 #ai_scores b{text-align:right}
 .ai_page progress{width:100%;accent-color:var(--accent)}
 #ai_dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:16px;width:min(350px,76vw);padding:20px}
+#ai_reminder{display:block;width:150px;margin:12px auto}
+#ai_reminder[hidden]{display:none}
 #ai_dialog::backdrop{background:var(--ai-dim)}
 #ai_summary,#ai_read{color:var(--accent);font-weight:600;margin:0}
 #ai_tip{margin:0}
 </style>
-<h2>สอน AI อ่านป้าย</h2>
+<div id="ai_toolbar"><h2>สอน AI อ่านป้าย</h2><button id="ai_library">คลังภาพ</button></div>
 <div id="ai_steps" role="group" aria-label="ขั้นตอนสอน AI">
 <button>เก็บภาพ</button><button>ฝึก</button><button>ทดสอบ</button><button>ใช้กับรถ</button>
 </div>
@@ -38,8 +63,6 @@ CONTROLS = """
 <progress id="ai_total" max="180" aria-label="จำนวนภาพครบเป้าหมาย"></progress>
 <div class="row2"><button id="ai_snap" class="go">ถ่ายภาพ</button><button id="ai_burst">ถ่าย 5 ภาพ</button></div>
 <p class="hint" id="ai_count"></p>
-<div id="ai_gallery"></div>
-<div class="row2"><button id="ai_prev">ก่อนหน้า</button><button id="ai_next">ถัดไป</button></div>
 <details><summary>ปรับการอ่านป้ายแบบ Classic</summary>
 <label><span>เกณฑ์แยกซ้ายขวา <b id="ai_balanceText"></b></span><input id="ai_balance" type="range" min="5" max="50" value="15"></label>
 <label><span>เกณฑ์แยกป้ายจอด <b id="ai_extentText"></b></span><input id="ai_extent" type="range" min="75" max="99" value="90"></label>
@@ -72,7 +95,24 @@ CONTROLS = """
 <p class="hint">ลองแบบดูอย่างเดียวในแท็บแข่งก่อนลงสนาม เปิดระบบใหม่จะกลับไปใช้ Classic โมเดลที่บันทึกยังอยู่บนรถ</p>
 <button class="go" id="ai_apply">ใช้กับรถ</button>
 </div>
+<dialog id="ai_album" aria-labelledby="ai_album_title">
+<div id="ai_album_top"><h2 id="ai_album_title">คลังภาพฝึก AI</h2><button id="ai_close">ปิดคลังภาพ</button></div>
+<div id="ai_album_body">
+<div>
+<div id="ai_filter" role="group" aria-label="หมวดภาพ"></div>
+<div id="ai_gallery"></div>
+<div id="ai_page_nav"><button id="ai_prev">ก่อนหน้า</button><span id="ai_page_no"></span><button id="ai_next">ถัดไป</button></div>
+</div>
+<div>
+<p id="ai_caption" role="status"></p>
+<img id="ai_original" alt="" hidden>
+<p class="hint" id="ai_feedback" role="status"></p>
+</div>
+</div>
+<footer><p class="hint">การลบมีผลในการฝึกครั้งถัดไป โมเดลที่บันทึกไว้ยังเหมือนเดิม</p><button class="halt" id="ai_remove" disabled>ลบภาพนี้</button></footer>
+</dialog>
 <dialog id="ai_dialog" aria-labelledby="ai_question"><h2 id="ai_question"></h2>
+<img id="ai_reminder" hidden alt="ภาพที่จะลบ">
 <div class="row2"><button id="ai_cancel" autofocus>ยกเลิก</button><button class="halt" id="ai_yes">ยืนยัน</button></div></dialog>
 """
 
@@ -88,6 +128,10 @@ const cmd=async (path,data={})=>{
 function ask(text, action){
   const dlg=$("ai_dialog");
   $("ai_question").textContent=text;
+  $("ai_reminder").hidden=!album.open||original.hidden;
+  if(!$("ai_reminder").hidden)$("ai_reminder").src=original.src;
+  dlg.onclose=()=>$("ai_reminder").removeAttribute("src");
+  $("ai_yes").textContent=album.open?"ยืนยันลบ":"ยืนยัน";
   $("ai_cancel").onclick=()=>dlg.close();
   $("ai_yes").onclick=()=>{dlg.close();action();};
   dlg.showModal();
@@ -96,34 +140,127 @@ function select(i){
   tab=i;
   steps.forEach((b,n)=>b.setAttribute("aria-pressed",n===i));
   pages.forEach((p,n)=>p.hidden=n!==i);
-  if(!i&&active==="signs")gallery();
+  if(album.open)album.close();
 }
 steps.forEach((b,i)=>b.onclick=()=>select(i));
-async function gallery(){
-  const id=++serial;
-  if(current?.training)return;
-  try{
-    $("ai_gallery").replaceChildren();
-    const data=await post("/signs/gallery",{label,page});
-    if(id!==serial||active!=="signs")return;
-    for(const item of data.photos){
-      const b=document.createElement("button"), img=document.createElement("img");
-      img.src="data:image/jpeg;base64,"+item.src;img.alt=words[label];
-      b.dataset.tip=studioTips.ai_gallery;b.append(img,"ลบภาพ");b.onclick=()=>ask("ลบภาพ"+words[label]+"นี้หรือไม่?",async()=>{
-        if(await cmd("delete",{label,id:item.id})){page=0;gallery();}
-      });
-      $("ai_gallery").append(b);
-    }
-    $("ai_prev").disabled=page===0;$("ai_next").disabled=(page+1)*6>=data.total;
-  }catch(e){say(e.message,"bad");}
+const album=$("ai_album"), original=$("ai_original"), remove=$("ai_remove");
+let category="", selected=null, previewId=0, deleting=false;
+function clearImage(){
+  previewId++;selected=null;remove.disabled=true;
+  original.hidden=true;original.removeAttribute("src");
 }
+async function inspect(item,index,total){
+  clearImage();
+  const id=previewId;
+  selected=item;
+  [...$("ai_gallery").children].forEach((b,i)=>b.setAttribute("aria-pressed",i===index));
+  $("ai_caption").textContent=words[category]+" ภาพที่ "+(page*6+index+1)+" จาก "+total;
+  $("ai_feedback").textContent="กำลังเปิดภาพ…";
+  try{
+    if(!item.src)throw new Error("ภาพนี้เปิดไม่ได้ ลบออกแล้วถ่ายใหม่ได้");
+    const data=await post("/signs/photo",{label:category,id:item.id});
+    if(id!==previewId||!album.open)return;
+    original.src="data:image/jpeg;base64,"+data.src;
+    await original.decode();
+    if(id!==previewId||!album.open)return;
+    original.alt=$("ai_caption").textContent;
+    original.hidden=false;
+    $("ai_feedback").textContent="ตรวจว่าป้ายชัดและตรงกับหมวดที่เลือก";
+  }catch(e){
+    if(id===previewId)$("ai_feedback").textContent=e.message;
+  }finally{
+    if(id===previewId)remove.disabled=deleting||(original.hidden&&!!item.src);
+  }
+}
+async function gallery(index=0){
+  const id=++serial;
+  clearImage();
+  $("ai_gallery").replaceChildren();
+  $("ai_page_nav").hidden=true;
+  $("ai_caption").textContent="กำลังเปิดคลังภาพ…";
+  $("ai_feedback").textContent="";
+  try{
+    const data=await post("/signs/gallery",{label:category,page});
+    if(id!==serial||!album.open)return;
+    page=data.page;
+    current.counts[category]=data.total;
+    filters();
+    if(!data.total){
+      $("ai_caption").textContent="ยังไม่มีภาพในหมวด"+words[category];
+      $("ai_feedback").textContent="ปิดคลังแล้วเลือก “เก็บภาพ” เพื่อถ่ายเพิ่ม";
+      return;
+    }
+    data.photos.forEach((item,i)=>{
+      const b=document.createElement("button");
+      if(item.src){
+        const img=document.createElement("img");
+        img.src="data:image/jpeg;base64,"+item.src;img.alt="";b.append(img);
+      }else b.append("เปิดไม่ได้ ");
+      b.append("ภาพ "+(page*6+i+1));
+      b.dataset.tip=studioTips.ai_gallery;
+      b.onclick=()=>inspect(item,i,data.total);
+      $("ai_gallery").append(b);
+    });
+    $("ai_page_nav").hidden=data.total<=6;
+    $("ai_page_no").textContent="หน้า "+(page+1)+" / "+Math.ceil(data.total/6);
+    $("ai_prev").disabled=page===0;$("ai_next").disabled=(page+1)*6>=data.total;
+    const n=Math.min(index,data.photos.length-1);
+    await inspect(data.photos[n],n,data.total);
+  }catch(e){if(id===serial)$("ai_caption").textContent=e.message;}
+}
+const categories=names.map(name=>{
+  const b=document.createElement("button");
+  b.dataset.name=name;
+  b.append(words[name],document.createElement("span"));
+  b.onclick=()=>{category=name;page=0;filters();gallery();};
+  $("ai_filter").append(b);
+  return b;
+});
+function filters(){
+  for(const b of categories){
+    const n=b.dataset.name;
+    b.dataset.tip=studioTips.ai_filter;
+    b.setAttribute("aria-pressed",n===category);
+    b.lastChild.textContent=current.counts[n]+" ภาพ";
+  }
+}
+$("ai_library").onclick=()=>{
+  if(!current||current.training||busy||deleting)return;
+  category=label;page=0;filters();album.showModal();gallery();
+};
+$("ai_close").onclick=()=>album.close();
+album.onclose=()=>{serial++;clearImage();$("ai_gallery").replaceChildren();};
 $("ai_prev").onclick=()=>{page--;gallery();};
 $("ai_next").onclick=()=>{page++;gallery();};
+remove.onclick=()=>{
+  if(!selected||deleting)return;
+  const photo=selected, name=category;
+  const index=[...$("ai_gallery").children].findIndex(b=>b.getAttribute("aria-pressed")==="true");
+  ask("ลบภาพที่ "+(page*6+index+1)+" ในหมวด"+words[name]+" หรือไม่? ลบแล้วกู้คืนไม่ได้",async()=>{
+    if(deleting||photo!==selected||!album.open)return;
+    deleting=true;remove.disabled=true;
+    $("ai_album_body").inert=true;
+    try{
+      const state=await post("/signs/delete",{label:name,id:photo.id});
+      if(active==="signs")panels.signs.show(state);
+      if(album.open){
+        filters();
+        if(photo===selected)await gallery(index);
+      }
+    }catch(e){if(album.open&&photo===selected)$("ai_feedback").textContent=e.message;}
+    finally{
+      deleting=false;
+      $("ai_album_body").inert=false;
+      remove.disabled=!selected||(original.hidden&&!!selected.src);
+      if(album.open)$("ai_close").focus();
+    }
+  });
+};
 const scoreRows=names.map(name=>{
   $("ai_scene").add(new Option(words[name],name));
   const b=document.createElement("button");
   b.append(words[name],document.createElement("span"));
-  b.dataset.tip=studioTips.ai_classes;b.onclick=()=>{label=name;page=0;panels.signs.show(current);gallery();};
+  b.dataset.tip=studioTips.ai_classes;b.onclick=()=>{label=name;panels.signs.show(current);};
   $("ai_classes").append(b);
   const row=document.createElement("label"),bar=document.createElement("progress"),n=document.createElement("b");
   row.append(words[name],bar,n);$("ai_scores").append(row);return {bar,n,b};
@@ -140,7 +277,7 @@ async function snap(count){
       if(!await cmd("snap",{label:name}))break;
       if(i+1<count)await new Promise(resolve=>setTimeout(resolve,550));
     }
-  }finally{busy=false;page=0;if(active==="signs")gallery();}
+  }finally{busy=false;if(active==="signs")panels.signs.show(current);}
 }
 $("ai_snap").onclick=()=>snap(1);$("ai_burst").onclick=()=>snap(5);
 $("ai_epochs").oninput=e=>$("ai_rounds").textContent=e.target.value;
@@ -171,11 +308,12 @@ panels.signs={show(s){
     const v=s.scores[i]||0;bar.value=v;n.textContent=Math.round(v*100)+"%";
   });
   $("ai_total").max=goal*6;$("ai_total").value=counts.reduce((a,n)=>a+Math.min(goal,n),0);
+  $("ai_library").textContent="คลังภาพ ("+counts.reduce((a,n)=>a+n,0)+" ภาพ)";
   $("ai_snap").textContent="ถ่ายภาพ "+words[label];
   $("ai_count").textContent="อย่างน้อยกลุ่มละ "+s.minimum+" ภาพ รวมตอนนี้ "+counts.reduce((a,n)=>a+n,0)+" ภาพ";
   $("ai_engine").textContent=(s.demo?"จำลองด้วยภาพย่อ เก็บชั่วคราว":"ResNet18 บนรถ")+" · กันภาพแต่ละกลุ่มไว้ตรวจผลประมาณ 20%";
   for(const b of steps)b.disabled=s.training&&b!==steps[1];
-  for(const id of ["ai_snap","ai_burst","ai_epochs","ai_rate","ai_slot","ai_augment","ai_scene"])$(id).disabled=s.training||busy;
+  for(const id of ["ai_snap","ai_burst","ai_library","ai_epochs","ai_rate","ai_slot","ai_augment","ai_scene"])$(id).disabled=s.training||busy;
   $("ai_train").disabled=s.training||busy||Math.min(...counts)<s.minimum;
   $("ai_stop").disabled=!s.training;
   const p=s.progress;

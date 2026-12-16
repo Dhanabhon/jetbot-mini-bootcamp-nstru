@@ -97,6 +97,10 @@ test("offline six-class sign workshop, training and deployment", async ({page}) 
   await page.getByRole("tab", {name:"สอน AI"}).click();
   const classes = page.locator("#ai_classes button");
   const steps = page.locator("#ai_steps button");
+  await page.locator("#ai_library").click();
+  await expect(page.locator("#ai_caption")).toContainText("ยังไม่มีภาพ");
+  await expect(page.locator("#ai_remove")).toBeDisabled();
+  await page.locator("#ai_close").click();
   for (const [i,name] of ["left","right","straight","stop","parking","none"].entries()) {
     const changed = page.waitForResponse(r=>r.url().endsWith("/signs/scene"));
     await page.locator("#ai_scene").selectOption(name);
@@ -105,7 +109,42 @@ test("offline six-class sign workshop, training and deployment", async ({page}) 
     await page.locator("#ai_burst").click();
     await expect(classes.nth(i)).toContainText("5 / 5");
   }
+  await page.locator("#ai_library").click();
   await expect(page.locator("#ai_gallery img")).toHaveCount(5);
+  await expect(page.locator("#ai_original")).toBeVisible();
+  await page.locator('#ai_filter [data-name="right"]').click();
+  await expect(page.locator("#ai_caption")).toContainText("ขวา");
+  await page.locator("#ai_gallery button").nth(2).click();
+  await expect(page.locator("#ai_caption")).toContainText("ภาพที่ 3");
+  await page.locator("#ai_remove").click();
+  await page.locator("#ai_cancel").click();
+  await expect(page.locator("#ai_gallery img")).toHaveCount(5);
+  await page.locator("#ai_remove").click();
+  await page.locator("#ai_yes").click();
+  await expect(page.locator("#ai_gallery img")).toHaveCount(4);
+  await page.locator("#ai_close").click();
+  await expect(classes.nth(1)).toContainText("4 / 5");
+  await expect(classes.nth(5)).toHaveAttribute("aria-pressed","true");
+  await page.locator("#ai_scene").selectOption("right");
+  await classes.nth(1).click();
+  await page.locator("#ai_snap").click();
+  await expect(classes.nth(1)).toContainText("5 / 5");
+  for(let i=6;i<=7;i++){
+    await page.locator("#ai_snap").click();
+    await expect(classes.nth(1)).toContainText(i+" / 5");
+  }
+  await page.locator("#ai_library").click();
+  await page.locator("#ai_next").click();
+  await expect(page.locator("#ai_caption")).toContainText("ภาพที่ 7 จาก 7");
+  await page.locator("#ai_remove").click();
+  await expect(page.locator("#ai_reminder")).toBeVisible();
+  await page.locator("#ai_yes").click();
+  await expect(page.locator("#ai_gallery img")).toHaveCount(6);
+  await expect(page.locator("#ai_next")).toBeHidden();
+  await page.locator("#ai_remove").click();
+  await page.locator("#ai_yes").click();
+  await expect(page.locator("#ai_gallery img")).toHaveCount(5);
+  await page.locator("#ai_close").click();
   await steps.nth(1).click();
   await page.locator("#ai_train").click();
   await expect(page.locator("#ai_progress")).toContainText("10/10");

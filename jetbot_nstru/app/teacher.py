@@ -1,5 +1,6 @@
 """The Studio sign lab. Only the paired POST routes can return saved photos."""
 import base64
+import hashlib
 from pathlib import Path
 import re
 import threading
@@ -69,21 +70,48 @@ class Teacher(Panel):
                         models={str(i): {k: m[k] for k in ("accuracy", "count", "validation")}
                                 for i, m in self.models.items()})
 
+    def _files(self, label):
+        folder = self.folder / label
+        if folder.is_symlink():
+            raise ValueError("เปิดโฟลเดอร์ภาพนี้ไม่ได้")
+        return [p for p in folder.glob("*.jpg") if not p.is_symlink() and p.is_file()]
+
+    @staticmethod
+    def _photo_id(path):
+        # Older classes may include imported JPEGs with non-Studio names.
+        if re.fullmatch("[a-f0-9]{12}", path.stem):
+            return path.stem
+        return "legacy-" + hashlib.sha256(path.name.encode("utf-8")).hexdigest()
+
+    def _photo(self, label, photo):
+        if not isinstance(photo, str):
+            raise ValueError("รหัสภาพไม่ถูกต้อง")
+        for path in self._files(label):
+            if self._photo_id(path) == photo:
+                return path
+        raise ValueError("ไม่พบภาพนี้ ลองเปิดคลังอีกครั้ง")
+
     def _gallery(self, label, page):
-        files = sorted((self.folder / label).glob("*.jpg"), key=lambda f: f.stat().st_mtime, reverse=True)
+        try:
+            files = sorted(self._files(label), key=lambda f: (f.stat().st_mtime_ns, f.name), reverse=True)
+        except OSError:
+            raise ValueError("อ่านคลังภาพไม่ได้ ลองเปิดคลังอีกครั้ง")
+        page = min(page, max(0, (len(files)-1)//6))
         photos = []
         for path in files[page*6:page*6+6]:
             image = cv2.imread(str(path))
-            if image is None:
-                continue
-            ok, jpg = cv2.imencode(".jpg", cv2.resize(image, (128, 96)))
-            if ok:
-                photos.append(dict(id=path.stem, src=base64.b64encode(jpg).decode("ascii")))
-        return dict(photos=photos, total=len(files))
+            src = None
+            if image is not None:
+                ok, jpg = cv2.imencode(".jpg", cv2.resize(image, (128, 96)))
+                if ok:
+                    src = base64.b64encode(jpg).decode("ascii")
+            photos.append(dict(id=self._photo_id(path), src=src))
+        self.viewer.counts[label] = len(files)
+        return dict(photos=photos, total=len(files), page=page)
 
     def handle(self, action, data):
         label = data.get("label")
-        if action in ("/scene", "/snap", "/gallery", "/delete") and label not in ml.NAMES:
+        if action in ("/scene", "/snap", "/gallery", "/photo", "/delete") and label not in ml.NAMES:
             raise ValueError("เลือกประเภทป้ายก่อน")
         if action == "/stop_train":
             self.stop.set()
@@ -104,15 +132,19 @@ class Teacher(Panel):
                 raise ValueError(self.message)
         elif action == "/gallery":
             return self._gallery(label, integer(data.get("page", 0), 0, 10000))
-        elif action == "/delete":
-            photo = data.get("id")
-            if not isinstance(photo, str) or not re.fullmatch("[a-f0-9]{12}", photo):
-                raise ValueError("รหัสภาพไม่ถูกต้อง")
+        elif action in ("/photo", "/delete"):
+            path = self._photo(label, data.get("id"))
+            if action == "/photo":
+                try:
+                    raw = path.read_bytes()
+                except OSError:
+                    raise ValueError("เปิดภาพไม่ได้ ลองเปิดคลังอีกครั้ง")
+                return dict(src=base64.b64encode(raw).decode("ascii"))
             try:
-                (self.folder / label / (photo + ".jpg")).unlink()
+                path.unlink()
             except OSError:
                 raise ValueError("ลบภาพไม่ได้ ลองเปิดคลังอีกครั้ง")
-            self.viewer.counts[label] -= 1
+            self.viewer.counts[label] = len(self._files(label))
             self.message = "ลบภาพแล้ว"
         elif action == "/set":
             if "mask" in data:

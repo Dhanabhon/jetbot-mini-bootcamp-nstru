@@ -69,3 +69,47 @@ def test_gallery_and_lock(tmp_path):
         app.handle('/select', dict(panel='mission'))
     app.handle('/signs/stop_train', {})
     assert panel.stop.is_set()
+
+
+def test_review_original_and_remove_only_selected_image(tmp_path):
+    import base64
+    panel, app = make_lab(tmp_path)
+    for i in range(7):
+        app.step(frame('left', i), 0, 20)
+        app.handle('/signs/snap', dict(label='left'))
+    result = app.handle('/signs/gallery', dict(label='left', page=1))
+    photo = result['photos'][0]['id']
+    args = dict(label='left', id=photo)
+    original = app.handle('/signs/photo', args)
+    assert base64.b64decode(original['src']) == (tmp_path/'left'/(photo+'.jpg')).read_bytes()
+    for action in ('/signs/photo', '/signs/delete'):
+        for invalid in (dict(label='right', id=photo), dict(label='left', id='../foo'), dict(label='../', id=photo)):
+            with pytest.raises(ValueError):
+                app.handle(action, invalid)
+        panel.training = True
+        with pytest.raises(ValueError):
+            app.handle(action, args)
+        panel.training = False
+    app.handle('/signs/delete', args)
+    with pytest.raises(ValueError):
+        app.handle('/signs/delete', args)
+    page = app.handle('/signs/gallery', dict(label='left', page=1))
+    assert page['total'] == 6 and page['page'] == 0 and len(page['photos']) == 6
+    assert panel.state()['counts']['left'] == 6
+
+
+def test_gallery_handles_unreadable_and_legacy_photos(tmp_path):
+    import cv2
+    folder = tmp_path/'right'
+    folder.mkdir(exist_ok=True)
+    cv2.imwrite(str(folder/'custom.jpg'), frame('right'))
+    (folder/'broken.jpg').write_bytes(b'invalid')
+    (folder/'external.jpg').symlink_to(folder/'custom.jpg')
+    panel, app = make_lab(tmp_path)
+    result = app.handle('/signs/gallery', dict(label='right'))
+    assert result['total'] == 2
+    invalid, = [photo for photo in result['photos'] if not photo['src']]
+    app.handle('/signs/delete', dict(label='right', id=invalid['id']))
+    assert not (folder/'broken.jpg').exists()
+    assert (folder/'custom.jpg').exists() and (folder/'external.jpg').is_symlink()
+    assert panel.state()['counts']['right'] == 1
