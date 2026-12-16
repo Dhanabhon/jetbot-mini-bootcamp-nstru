@@ -22,6 +22,14 @@ Bootcamp 1 วันสำหรับนักศึกษา มหาวิ�
 
 อ่านคู่มือฉบับเว็บได้ที่ <https://dhanabhon.github.io/jetbot-mini-bootcamp-nstru/>
 
+## JetBot Studio เชื่อมต่อกับรถอย่างไร
+
+![JetBot Studio Desktop ส่งคำสั่งและค่าจูนผ่าน Wi-Fi ไปยัง JetBot Mini ส่วน Jetson Nano บนรถประมวลผลภาพ ควบคุมมอเตอร์ และส่งภาพกล้องกับสถานะกลับมายัง Desktop](docs/assets/images/jetbot-studio.png)
+
+เชื่อมต่อคอมพิวเตอร์กับ Wi-Fi ของรถประจำทีม เช่น `JETBOT-03` สำหรับรถหมายเลข 03 เมื่อ[จับคู่ครั้งแรก](docs/setup/studio-offline.md#ยืนยันสิทธิ์ด้วย-key1) ให้เทียบเลข 4 หลักใน Desktop กับจอ OLED บนรถ ถ้าตรงกันให้กดแล้วปล่อย KEY1 หนึ่งครั้ง
+
+Desktop เปิดหน้าควบคุมที่รถให้บริการผ่าน `http://10.42.0.1:8080` เมื่อปรับ ROI หรือ Threshold รถจะใช้ค่าใหม่ประมวลผลภาพจากกล้องแล้วส่งภาพ Mask กลับมาให้ดู ส่วน[เครื่องมือ SSH ของวิทยากร](docs/setup/studio-instructor.md) ใช้แยกต่างหากสำหรับตรวจระบบและดู Log
+
 ## เริ่มต้นใช้งาน
 
 **JetBot Studio สำหรับทีมงาน** ดู[คู่มือออฟไลน์ 4 ขั้น ตั้งแต่ติดตั้งบน JetBot และ Windows 11 จนถึงจับคู่และตรวจรับ](docs/setup/studio-offline.md) หรือ[ดาวน์โหลด PDF พร้อมใบตรวจรับ 8 คัน](docs/assets/jetbot-studio-offline-th.pdf) ใช้พอร์ต `8080` สำหรับ Studio
